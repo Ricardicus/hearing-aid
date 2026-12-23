@@ -195,7 +195,7 @@ window.addEventListener('pagehide',()=>stop())
 document.addEventListener('visibilitychange',()=>{if(document.hidden && active)stop()})
 
 const picker=$('#model'), save=$('#save')
-const cacheName='direkttext-mobile-v5'
+const cacheName='direkttext-mobile-v6'
 let cache, saved=false, saving=false
 function unload(){
   worker?.terminate()
@@ -222,20 +222,29 @@ async function missing(key){
   for(const file of [...shell,...modelFiles(key)]){
     if(await cache.match(file))continue
     if(!shell.includes(file) || file.startsWith('./vendor/')){
-      if(await caches.match(file,{cacheName:'direkttext-mobile-v4'}) ||
+      if(await caches.match(file,{cacheName:'direkttext-mobile-v5'}) ||
+         await caches.match(file,{cacheName:'direkttext-mobile-v4'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v3'}))continue
     }
     files.push(file)
   }
   return files
 }
+const advice={
+  tiny:'★ Rekommenderas på mobilen. Snabbast i vårt test.',
+  baseq4f16:'Mobiltest · Minsta nedladdningen. Prova Tiny om sidan laddas om.',
+  base:'Standard på datorn. Välj Tiny på mobilen.',
+  baseq4:'För datorn. Mindre nedladdning än Base, men liknande minnesbehov i vårt test.',
+  small:'För datorn. Kräver mer minne än Tiny.',
+  medium:'För en kraftfull dator. Kan bli mycket långsam på mobilen.'
+}
 function describe(){
+  $('#advice').textContent=advice[picker.value]
+  $('#advice').classList.toggle('recommended',picker.value==='tiny')
   const model=models[picker.value]
   const size=Math.round((model.bytes+22512306)/1e6)
   $('#info').textContent=(saved?'Tillgänglig offline. ':'Första gången cirka '+size+' MB. ')+
-    (saved || isBundled(picker.value)?'':'Modellen hämtas från Hugging Face. ')+
-    (lowMemory && picker.value!=='tiny'?'Välj Tiny om sidan stängs eller laddas om. ':'')+
-    (picker.value==='medium'?'Kräver mycket minne och kan vara långsam på mobilen.':'')
+    (saved || isBundled(picker.value)?'':'Modellen hämtas från Hugging Face.')
   save.textContent=saved?'Tillgänglig offline':'Spara '+model.label+' offline'
   save.disabled=!cache || active || saved || saving
 }
@@ -250,7 +259,7 @@ async function selection(){
   saved=!files.length
   describe()
 }
-picker.value=Object.hasOwn(models,localStorage.model)?localStorage.model:'base'
+picker.value=Object.hasOwn(models,localStorage.model)?localStorage.model:(lowMemory?'tiny':'base')
 if(lowMemory && sessionStorage.runningModel){
   sessionStorage.removeItem('runningModel')
   picker.value='tiny'

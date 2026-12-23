@@ -4,7 +4,7 @@ En fristående webbapp för svenska undertexter. Ljud och text behandlas i webbl
 
 ## GitHub Pages
 
-Vid push till main kör GitHub Actions `npm run build:pages` och publicerar `pages-dist/`. Bygget hämtar och verifierar Tiny, Base och Small med SHA-256. Webbplatsen är cirka 744 MB. Telefonen hämtar bara den valda modellen. Medium hämtas från Hugging Face eftersom alla fyra modellerna tillsammans överskrider gränsen på 1 GB för GitHub Pages.
+Vid push till main kör GitHub Actions `npm run build:pages` och publicerar `pages-dist/`. Bygget hämtar och verifierar Tiny, Base, Base Q4, Base Q4F16 och Small med SHA-256. Webbplatsen är cirka 968 MB. Telefonen hämtar bara den valda modellen. Medium hämtas från Hugging Face eftersom alla modellerna tillsammans överskrider gränsen på 1 GB för GitHub Pages.
 
 Modellfilerna ingår i publiceringen. I Git finns versionsnummer och kontrollsummor för att kunna återskapa samma filer. För lokal kontroll av hela publiceringen behövs ungefär 1 GB ledigt utrymme. Kör `npm run build:pages` och sedan `python3 -m http.server 8790 --bind 127.0.0.1 --directory pages-dist`.
 
@@ -26,22 +26,24 @@ Dubbelklicka på Start.command och öppna http://127.0.0.1:8787/ i Chrome. Serve
 
 ## Modellval
 
-Base är förvald. Tryck på **Stoppa** för att byta modell. Webbläsaren kommer ihåg ditt val. Modellen hämtas först när du startar eller väljer att spara den offline.
+Tiny är förvald på iPhone och iPad. Base är förvald på övriga enheter. Tryck på **Stoppa** för att byta modell. Webbläsaren kommer ihåg ditt val. Modellen hämtas först när du startar eller väljer att spara den offline.
 
 | KB-Whisper | Modellfiler | Första hämtning inklusive programmet |
 |---|---:|---:|
 | Tiny | 124 MB | 146 MB |
 | Base | 186 MB | 209 MB |
+| Base Q4 | 146 MB | 169 MB |
+| Base Q4F16 | 87 MB | 109 MB |
 | Small | 411 MB | 433 MB |
 | Medium | 990 MB | 1 012 MB |
 
-Vid lokal körning levereras Base med webbplatsen. Tiny, Small och Medium hämtas från Kungliga bibliotekets konto KBLab på Hugging Face. Hugging Face får vanliga nedladdningsförfrågningar. Allt ljud och all text bearbetas lokalt. Medium kan kräva mer minne än vad en mobil webbläsare har tillgång till.
+Vid lokal körning levereras Base med webbplatsen. Övriga modeller hämtas från Kungliga bibliotekets konto KBLab på Hugging Face. Hugging Face får vanliga nedladdningsförfrågningar. Allt ljud och all text bearbetas lokalt. Medium kan kräva mer minne än vad en mobil webbläsare har tillgång till.
 
 Vid start visar stapeln hur mycket av den valda modellen som lästs in. Därefter startar talmotorn. När du sparar offline visas förloppet för varje fil. Spara varje modell du vill kunna köra utan nätverk.
 
 ## Snabbare textning
 
-Välj Tiny för lägre fördröjning. Base är standard och kan ge bättre träffsäkerhet. De första orden visas medan modellen arbetar och kan korrigeras i nästa uppdatering.
+Välj Tiny för lägre fördröjning. Base Q4F16 är ett alternativ att prova på mobilen. Det hade lägre minnesförbrukning än Base Q8 i Chrome på Mac med iPhone-inställningarna. Base Q4 gav ingen tydlig minnesvinst. Safari kan ge andra resultat. De första orden visas medan modellen arbetar och kan korrigeras i nästa uppdatering.
 
 Öppna sidan igen efter första besöket. Appens service worker aktiverar då isolering så att WebAssembly kan använda upp till fyra trådar. På iPhone, iPad och i webbläsare utan stöd används en tråd. För att få flertrådskörning redan vid första besöket kan värden skicka HTTP-rubrikerna `Cross-Origin-Opener-Policy: same-origin` och `Cross-Origin-Embedder-Policy: require-corp` för sidan och arbetsskripten.
 
@@ -79,3 +81,8 @@ Använd Git-repot som innehåller package.json. I App Platform väljer du **Stat
 Node.js behövs bara vid bygget. Bygget hämtar och kontrollerar bibliotekens kontrollsummor om de saknas och skapar en statisk webbplats på cirka 23 MB. I dist hämtas även Base direkt från KBLab på Hugging Face när användaren väljer Starta eller sparar offline. Publicera enbart dist. Öppna HTTPS-adressen på telefonen. Ingen separat backend, API-nyckel eller GPU behövs.
 
 För att testa bygget lokalt, kör `npm run build` och `python3 -m http.server 8788 --bind 127.0.0.1 --directory dist`. Öppna http://127.0.0.1:8788/ eller kör `PORT=8788 node tests/browser.cjs` i ett annat terminalfönster.
+
+
+### Jämför modeller i Chrome på Mac
+
+Kör `MEMORY=1 IOS=1 ONLINE=1 MODEL=baseq4f16 node tests/browser.cjs` efter att du skapat ljudklippet. Upprepa med tiny, base eller baseq4. IOS aktiverar webbappens iPhone-inställningar i Chrome. Minnesmätningen avser den största observerade RSS-nivån för en renderingsprocess, samplad var 200 ms. Tiderna mäts från uppspelning efter att modellen laddats. Testet mäter inte Safari på en fysisk iPhone.

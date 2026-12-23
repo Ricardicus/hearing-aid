@@ -1,6 +1,6 @@
 import {env,pipeline,TextStreamer} from './vendor/transformers.js'
 
-import {models,isBundled} from './models.js'
+import {models,isBundled,modelName} from './models.js'
 env.localModelPath = new URL('./models/', location.href).href
 env.useBrowserCache = false
 const wasm = env.backends.onnx.wasm
@@ -25,8 +25,8 @@ async function initialize({model:key,lowMemory}) {
     previous=percent
     postMessage({bytes})
   }
-  const recognize = await pipeline('automatic-speech-recognition','KBLab/kb-whisper-'+key,
-    {device:'wasm',dtype:'q8',revision:model.revision||'main',progress_callback})
+  const recognize = await pipeline('automatic-speech-recognition',modelName(key),
+    {device:'wasm',dtype:model.dtype||'q8',revision:model.revision||'main',progress_callback})
   self.onmessage = async ({data:{pcm,id}}) => {
     try {
       let draft=''

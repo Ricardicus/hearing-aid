@@ -6,7 +6,24 @@ const chrome=require('child_process').spawn('/Applications/Google Chrome.app/Con
  '--user-data-dir='+profile,'--use-fake-device-for-media-stream',
  '--use-fake-ui-for-media-stream','--use-file-for-fake-audio-capture=/tmp/hearing-sv.wav%noloop'
 ],{stdio:['ignore','ignore','ignore','pipe','pipe']})
-chrome.once('close',()=>fs.rmSync(profile,{recursive:true,force:true,maxRetries:3}))
+chrome.once('close',()=>{
+ // Chrome helpers can still be flushing the profile after the parent exits.
+ setTimeout(()=>fs.rm(profile,{recursive:true,force:true,maxRetries:8,retryDelay:200},error=>{
+   if(error){console.error(error);process.exitCode=1}
+ }),600)
+})
+// Sample the largest renderer belonging to this isolated Chrome process on macOS.
+let peakMiB=0
+if(process.env.MEMORY){
+ const sample=setInterval(()=>{
+   const rows=require('child_process').execFileSync('ps',['-axo','ppid=,rss=,args='],{encoding:'utf8'})
+   for(const line of rows.split('\n')){
+     const match=line.match(/^\s*(\d+)\s+(\d+)\s+.*--type=renderer/)
+     if(match && Number(match[1])===chrome.pid)peakMiB=Math.max(peakMiB,Math.round(Number(match[2])/1024))
+   }
+ },200)
+ chrome.once('close',()=>clearInterval(sample))
+}
 let id=0, buf='',sessionId
 const waiting={}
 function call(method,params={}) {
@@ -33,8 +50,13 @@ async function run(){
  await sleep(900)
  const evaluate=async expression=>(await call('Runtime.evaluate',{expression,userGesture:true,returnByValue:true})).result.value
  const key=process.env.MODEL||'base'
- if(await evaluate('document.querySelector("#model").value')!=='base')throw Error('Incorrect default')
+ if(await evaluate('document.querySelector("#model").value')!==(process.env.IOS?'tiny':'base'))throw Error('Incorrect default')
+ const recommendation=await evaluate(`document.querySelector('#model option[value="tiny"]').textContent`)
+ if(!recommendation.includes('★'))throw Error('Missing mobile highlight')
  await evaluate(`const picker=document.querySelector('#model');picker.value='${key}';picker.onchange()`)
+ if(await evaluate('picker.value')!==key)throw Error('Missing model '+key)
+ const hint=await evaluate('document.querySelector("#advice").textContent')
+ if(!hint || (key==='tiny' && !hint.includes('Rekommenderas')))throw Error('Missing model advice')
  await sleep(350)
  if(process.env.REVISIT){
    await call('Page.reload')
@@ -106,7 +128,7 @@ async function run(){
  }
  await evaluate('document.querySelector("#toggle").click()')
  const progressSeen=await evaluate('window.progressSeen')
- console.log({progressSeen,passed,threads:await evaluate('document.body.dataset.threads'),timings:await evaluate('window.timings')})
+ console.log({key,peakMiB,progressSeen,passed,threads:await evaluate('document.body.dataset.threads'),timings:await evaluate('window.timings')})
  process.exitCode=passed && progressSeen?0:1
  chrome.kill()
 }

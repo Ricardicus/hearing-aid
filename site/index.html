@@ -21,13 +21,20 @@
     <h1>Se vad som sägs.</h1>
     <p>Tryck på Starta och tillåt mikrofonen. Ljudet stannar på din enhet.</p>
     <label>Modell
-      <select id="model">
-        <option value="base">Base · standard</option>
-        <option value="tiny">Tiny · snabbast</option>
-        <option value="small">Small</option>
-        <option value="medium">Medium</option>
+      <select id="model" aria-describedby="advice info">
+        <optgroup label="För mobilen">
+          <option value="tiny">★ Tiny · mobilval</option>
+          <option value="baseq4f16">Base Q4F16 · test</option>
+        </optgroup>
+        <optgroup label="För datorn">
+          <option value="base" selected>Base · standard</option>
+          <option value="baseq4">Base Q4 · test</option>
+          <option value="small">Small</option>
+          <option value="medium">Medium</option>
+        </optgroup>
       </select>
     </label>
+    <p id="advice" aria-live="polite"></p>
     <p id="info"></p>
   </div>
   <div id="draft" aria-live="polite"></div>

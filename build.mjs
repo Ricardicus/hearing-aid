@@ -1,11 +1,11 @@
 import {mkdir,readFile,writeFile,readdir,copyFile,stat} from 'node:fs/promises'
 import {createHash} from 'node:crypto'
 import {dirname} from 'node:path'
-import {models,weights} from './site/models.js'
+import {models,weights,modelName} from './site/models.js'
 
 const pages=process.argv.includes('--pages')
 const output=pages?'pages-dist':'dist'
-const bundled=pages?['tiny','base','small']:[]
+const bundled=pages?['tiny','base','small','baseq4','baseq4f16']:[]
 await mkdir(output,{recursive:true})
 for(const entry of await readdir('site',{withFileTypes:true})){
   if(entry.isFile() && /\.(js|css|html|png|webmanifest)$/.test(entry.name)){
@@ -54,18 +54,21 @@ for(const file of checksums.keys()){
 }
 if(pages){
   await copyFile('MODEL-LICENSE.txt',output+'/MODEL-LICENSE.txt')
-  const sources=[]
+  const sources=new Set()
+  const verified=new Map()
   for(const key of bundled){
-    const name='KBLab/kb-whisper-'+key
+    const name=modelName(key)
     const root='https://huggingface.co/'+name
     const revision=models[key].revision
     let bytes=0
-    for(const file of weights){
-      bytes+=await asset('models/'+name+'/'+file,root+'/resolve/'+revision+'/'+file)
+    for(const file of weights(key)){
+      const path='models/'+name+'/'+file
+      if(!verified.has(path))verified.set(path,await asset(path,root+'/resolve/'+revision+'/'+file))
+      bytes+=verified.get(path)
     }
     if(bytes!==models[key].bytes)throw Error('Incomplete model '+key)
-    console.log(name,bytes,'bytes verified')
-    sources.push(root+'/tree/'+revision)
+    console.log(models[key].label,bytes,'bytes verified')
+    sources.add(root+'/tree/'+revision)
   }
-  await writeFile(output+'/MODELS.txt','KB-Whisper by KBLab, National Library of Sweden. Apache-2.0.\n'+sources.join('\n')+'\n')
+  await writeFile(output+'/MODELS.txt','KB-Whisper by KBLab, National Library of Sweden. Apache-2.0.\n'+[...sources].join('\n')+'\n')
 }
