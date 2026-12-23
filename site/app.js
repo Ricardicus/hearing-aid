@@ -44,6 +44,7 @@ function stop(message='Mikrofon av'){
   node=ctx=stream=null
   resetPhrase()
   waiting=null
+  decodingStart=displayedStart=null
   clearTimeout(timer)
   draft.textContent=''
   device.disabled=false
@@ -57,6 +58,7 @@ function engineError(error){
   unload()
   stop('Modellen kunde inte laddas. Kontrollera nätverket eller välj en mindre modell.')
 }
+let decodingStart, displayedStart
 function load(){
   worker=new Worker('./worker.js',{type:'module'})
   const key=picker.value
@@ -74,23 +76,38 @@ function load(){
     if(data.ready) {
       $('#loading').hidden=true
       ready=true
+      document.body.dataset.threads=data.threads
       if(active && node) statusLine.textContent='Lyssnar på svenska'
       return
     }
-    busy=false
     if(active && data.id===session && data.text) {
-      draft.textContent=data.text
-      resize(0)
+      // Each decode starts at word one. Keep the existing caption visible
+      // until the new hypothesis catches up, then allow final corrections.
+      if(data.partial && displayedStart===decodingStart && data.text.length<=draft.textContent.length)return
+      displayedStart=decodingStart
+      if(draft.textContent!==data.text){
+        draft.textContent=data.text
+        $('main').scrollTop=$('main').scrollHeight
+      }
       clearTimeout(timer)
       timer=setTimeout(()=>draft.textContent='',3000)
     }
-    if(waiting) send(waiting)
+    if(data.partial)return
+    busy=false
+    // Use the latest audio when the pending request belongs to this phrase.
+    if(waiting){
+      if(waiting[0]===frames[0]){
+        fresh=0
+        send(frames.slice())
+      }else send(waiting)
+    }
   }
 }
 // Keep only the newest pending snapshot so slow devices cannot build up a backlog.
 function send(blocks){
   if(busy){waiting=blocks;return}
   busy=true
+  decodingStart=blocks[0]
   waiting=null
   const pcm=new Float32Array(blocks.length*1600+3200)
   blocks.forEach((b,i)=>pcm.set(b,i*1600))
@@ -107,7 +124,7 @@ function capture({data}){
   const rms=Math.sqrt(sum/data.length)
   meter.value=Math.min(1,rms*10)
   frames.push(data)
-  // 100 ms frames. Keep 300 ms of lead-in and close on a 600 ms pause.
+  // 100 ms frames. Keep 300 ms of lead-in and close on a 500 ms pause.
   if(rms>Math.max(.005,noise*3)){
     voiced++
     silence=0
@@ -120,8 +137,9 @@ function capture({data}){
     return
   }
   fresh++
-  const final=silence>=6 || frames.length>=75
-  if(voiced>=2 && (final || (fresh>=16 && silence===0))){
+  const first=frames.length-fresh<=3
+  const final=silence>=5 || frames.length>=75
+  if(voiced>=2 && (final || (fresh>=(first ? 9 : 15) && silence===0))){
     send(frames.slice())
     fresh=0
   }
@@ -173,7 +191,7 @@ window.addEventListener('pagehide',()=>stop())
 document.addEventListener('visibilitychange',()=>{if(document.hidden && active)stop()})
 
 const picker=$('#model'), save=$('#save')
-const cacheName='direkttext-mobile-v3'
+const cacheName='direkttext-mobile-v4'
 let cache, saved=false, saving=false
 function unload(){
   worker?.terminate()
@@ -198,7 +216,11 @@ const shell=['./vendor/transformers.js','./vendor/ort-wasm-simd-threaded.jsep.mj
 async function missing(key){
   const files=[]
   for(const file of [...shell,...modelFiles(key)]){
-    if(!await cache.match(file))files.push(file)
+    if(await cache.match(file))continue
+    if(!shell.includes(file) || file.startsWith('./vendor/')){
+      if(await caches.match(file,{cacheName:'direkttext-mobile-v3'}))continue
+    }
+    files.push(file)
   }
   return files
 }

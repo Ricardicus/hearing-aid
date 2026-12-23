@@ -20,13 +20,20 @@ Base är förvald. Tryck på **Stoppa** för att byta modell. Webbläsaren komme
 
 | KB-Whisper | Modellfiler | Första hämtning inklusive programmet |
 |---|---:|---:|
+| Tiny | 124 MB | 146 MB |
 | Base | 186 MB | 209 MB |
 | Small | 411 MB | 433 MB |
 | Medium | 990 MB | 1 012 MB |
 
-Base levereras med webbplatsen. Small och Medium hämtas från Kungliga bibliotekets konto KBLab på Hugging Face. Hugging Face får vanliga nedladdningsförfrågningar. Allt ljud och all text bearbetas lokalt. Medium kan kräva mer minne än vad en mobil webbläsare har tillgång till.
+Vid lokal körning levereras Base med webbplatsen. Tiny, Small och Medium hämtas från Kungliga bibliotekets konto KBLab på Hugging Face. Hugging Face får vanliga nedladdningsförfrågningar. Allt ljud och all text bearbetas lokalt. Medium kan kräva mer minne än vad en mobil webbläsare har tillgång till.
 
 Vid start visar stapeln hur mycket av den valda modellen som lästs in. Därefter startar talmotorn. När du sparar offline visas förloppet för varje fil. Spara varje modell du vill kunna köra utan nätverk.
+
+## Snabbare textning
+
+Välj Tiny för lägre fördröjning. Base är standard och kan ge bättre träffsäkerhet. De första orden visas medan modellen arbetar och kan korrigeras i nästa uppdatering.
+
+Öppna sidan igen efter första besöket. Appens service worker aktiverar då isolering så att WebAssembly kan använda upp till fyra trådar. Webbläsare utan stöd använder en tråd. För att få flertrådskörning redan vid första besöket kan värden skicka HTTP-rubrikerna `Cross-Origin-Opener-Policy: same-origin` och `Cross-Origin-Embedder-Policy: require-corp` för sidan och arbetsskripten.
 
 ## Teknik och begränsningar
 
@@ -46,7 +53,7 @@ node tests/browser.cjs
 
 Testet kör Chrome med en tillfällig profil, sparar appen offline, simulerar nätavbrott och matar in syntetiskt tal. Det söker efter Stockholm i undertexten. Kör ONLINE=1 node tests/browser.cjs för att hoppa över offlinesteget.
 
-Testa Small eller Medium med `ONLINE=1 MODEL=small node tests/browser.cjs` respektive `ONLINE=1 MODEL=medium node tests/browser.cjs`. Lägg till `PROBE=1` för att avbryta efter första procenten.
+Testa Tiny med `ONLINE=1 REVISIT=1 MODEL=tiny node tests/browser.cjs`. Testa Small eller Medium med `ONLINE=1 MODEL=small node tests/browser.cjs` respektive `ONLINE=1 MODEL=medium node tests/browser.cjs`. Lägg till `PROBE=1` för att avbryta efter första procenten.
 
 ## DigitalOcean App Platform
 

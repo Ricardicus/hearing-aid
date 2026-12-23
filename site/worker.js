@@ -1,11 +1,12 @@
-import {env,pipeline} from './vendor/transformers.js'
+import {env,pipeline,TextStreamer} from './vendor/transformers.js'
 
 import {models} from './models.js'
 env.localModelPath = new URL('./models/', location.href).href
 env.useBrowserCache = false
 const wasm = env.backends.onnx.wasm
 wasm.wasmPaths = new URL('./vendor/', location.href).href
-wasm.numThreads = 1
+wasm.numThreads = self.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined'
+  ? Math.min(4,Math.max(1,(navigator.hardwareConcurrency || 2)-1)) : 1
 wasm.proxy = false
 
 async function initialize(key) {
@@ -27,12 +28,20 @@ async function initialize(key) {
     {device:'wasm',dtype:'q8',revision:model.revision||'main',progress_callback})
   self.onmessage = async ({data:{pcm,id}}) => {
     try {
-      const result = await recognize(pcm, {language:'sv',task:'transcribe',max_new_tokens:64})
+      let draft=''
+      const streamer=new TextStreamer(recognize.tokenizer,{
+        skip_prompt:true,
+        callback_function:chunk=>{
+          draft+=chunk
+          if(draft.trim())postMessage({id,partial:true,text:draft.trim()})
+        }
+      })
+      const result = await recognize(pcm, {streamer,language:'sv',task:'transcribe',max_new_tokens:64})
       postMessage({id,text:result.text.trim()})
     } catch (error) {
       postMessage({error:String(error)})
     }
   }
-  postMessage({ready:true})
+  postMessage({ready:true,threads:wasm.numThreads})
 }
 self.onmessage=({data})=>initialize(data.model).catch(error=>postMessage({error:String(error)}))

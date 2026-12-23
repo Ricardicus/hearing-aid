@@ -32,6 +32,10 @@ async function run(){
  if(await evaluate('document.querySelector("#model").value')!=='base')throw Error('Incorrect default')
  await evaluate(`const picker=document.querySelector('#model');picker.value='${key}';picker.onchange()`)
  await sleep(350)
+ if(process.env.REVISIT){
+   await call('Page.reload')
+   await sleep(900)
+ }
  if(!process.env.ONLINE){
  await evaluate('document.querySelector("#save").click()')
  for(let i=0;i<180;i++){
@@ -79,7 +83,14 @@ async function run(){
    if(i%20===0)console.log(await evaluate('document.querySelector("#loading").innerText'))
    if(i===239 || status.includes('kunde inte'))throw Error(status)
  }
- await evaluate('window.playClip()')
+ await evaluate(`window.timings=[]
+ const start=performance.now()+250
+ new MutationObserver(()=>{
+   const text=document.querySelector('#draft').textContent
+   if(text)timings.push([Math.round(performance.now()-start),text])
+ }).observe(document.querySelector('#draft'),{childList:true})
+ window.playClip()`)
+
  let passed=false
  for(let i=0;i<90;i++){
    await sleep(1000)
@@ -91,7 +102,7 @@ async function run(){
  }
  await evaluate('document.querySelector("#toggle").click()')
  const progressSeen=await evaluate('window.progressSeen')
- console.log({progressSeen,passed})
+ console.log({progressSeen,passed,threads:await evaluate('document.body.dataset.threads'),timings:await evaluate('window.timings')})
  process.exitCode=passed && progressSeen?0:1
  chrome.kill()
 }
