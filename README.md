@@ -10,7 +10,7 @@ Modellfilerna ingår i publiceringen. I Git finns versionsnummer och kontrollsum
 
 ## iPhone och iPad
 
-Prova Tiny om sidan laddas om under textning. För att minska minnesbehovet använder appen en tråd, släpper modellen när du stoppar och sparar stora filer i delar på cirka 4 MB vid offlinelagring. Om en avbruten session upptäcks vid omladdning väljs Tiny tillfälligt. Du kan fortfarande välja en annan modell. Ladda om sidan efter en uppdatering och spara modellen offline igen.
+Prova Tiny om sidan laddas om under textning. För att minska minnesbehovet släpper appen modellen när du stoppar och sparar stora filer i delar på cirka 4 MB vid offlinelagring. Om en avbruten session upptäcks vid omladdning väljs Tiny tillfälligt. Du kan fortfarande välja en annan modell. Ladda om sidan efter en uppdatering och spara modellen offline igen.
 
 ## Testa på Mac lokalt
 
@@ -21,7 +21,7 @@ Dubbelklicka på Start.command och öppna http://127.0.0.1:8787/ i Chrome. Serve
 1. Kör ./setup.sh i mobile/ om modellfilerna saknas. Filerna i site/vendor och site/models ingår inte i Git. Skriptet hämtar och verifierar dem.
 2. Lägg upp **innehållet i site/** på en statisk webbserver med giltig HTTPS. En underkatalog med avslutande snedstreck fungerar. Servern måste tillåta enskilda filer på 160 MB och leverera .mjs som JavaScript och .wasm som application/wasm. Använd inga omskrivningar till index.html för modellfiler.
 3. Öppna HTTPS-adressen på telefonen. Lägg till på hemskärmen via delningsmenyn i Safari eller installationsmenyn i Chrome. Öppna appen från hemskärmen.
-4. Välj modell. På wifi, öppna **Mikrofon och offline** och tryck på **Spara** för den valda modellen. Vänta tills **Tillgänglig offline** visas. Testa genom att stänga och öppna appen i flygplansläge. Webbläsaren kan rensa lagrade filer om utrymmet tar slut.
+4. Välj modell. På wifi, öppna **Mikrofon, prestanda och offline** och tryck på **Spara** för den valda modellen. Vänta tills **Tillgänglig offline** visas. Testa genom att stänga och öppna appen i flygplansläge. Webbläsaren kan rensa lagrade filer om utrymmet tar slut.
 5. Tryck på **Starta** och tillåt mikrofonen. Vänta tills **Lyssnar på svenska** visas. Byt mikrofon när appen är stoppad. Justera förstärkningen med reglaget. Håll appen synlig. Mikrofonen stängs av när sidan döljs.
 
 ## Modellval
@@ -45,7 +45,11 @@ Vid start visar stapeln hur mycket av den valda modellen som lästs in. Därefte
 
 Välj Tiny för lägre fördröjning. Base Q4F16 är ett alternativ att prova på mobilen. Det hade lägre minnesförbrukning än Base Q8 i Chrome på Mac med iPhone-inställningarna. Base Q4 gav ingen tydlig minnesvinst. Safari kan ge andra resultat. De första orden visas medan modellen arbetar och kan korrigeras i nästa uppdatering.
 
-Öppna sidan igen efter första besöket. Appens service worker aktiverar då isolering så att WebAssembly kan använda upp till fyra trådar. På iPhone, iPad och i webbläsare utan stöd används en tråd. För att få flertrådskörning redan vid första besöket kan värden skicka HTTP-rubrikerna `Cross-Origin-Opener-Policy: same-origin` och `Cross-Origin-Embedder-Policy: require-corp` för sidan och arbetsskripten.
+Öppna sidan igen efter första besöket. Appens service worker aktiverar då isolering så att WebAssembly kan använda upp till fyra trådar. Webbläsare utan stöd använder en tråd. För att få flertrådskörning redan vid första besöket kan värden skicka HTTP-rubrikerna `Cross-Origin-Opener-Policy: same-origin` och `Cross-Origin-Embedder-Policy: require-corp` för sidan och arbetsskripten.
+
+Under **Mikrofon, prestanda och offline → CPU-trådar** kan du välja Automatiskt, 1, 2 eller 4 när mikrofonen är av. Automatiskt väljer upp till två trådar för Tiny på iPhone och iPad och en för övriga modeller på dessa enheter. På andra enheter används upp till fyra trådar. Webbläsarens stöd och antalet tillgängliga processorkärnor begränsar valet.
+
+Tiden i millisekunder visar hur lång tid modellen behövde för den senaste ljudbiten. Den inkluderar inte väntan på mikrofonljud. Om telefonen blir varm eller instabil, välj 1. Om flertrådad start misslyckas försöker appen igen med en tråd.
 
 ## Teknik och begränsningar
 
@@ -86,3 +90,6 @@ För att testa bygget lokalt, kör `npm run build` och `python3 -m http.server 8
 ### Jämför modeller i Chrome på Mac
 
 Kör `MEMORY=1 IOS=1 ONLINE=1 MODEL=baseq4f16 node tests/browser.cjs` efter att du skapat ljudklippet. Upprepa med tiny, base eller baseq4. IOS aktiverar webbappens iPhone-inställningar i Chrome. Minnesmätningen avser den största observerade RSS-nivån för en renderingsprocess, samplad var 200 ms. Tiderna mäts från uppspelning efter att modellen laddats. Testet mäter inte Safari på en fysisk iPhone.
+
+
+För att jämföra trådar med samma inspelning, kör `IOS=1 MEMORY=1 ONLINE=1 REVISIT=1 MODEL=tiny THREADS=2 node tests/browser.cjs`. Byt 2 mot 1, 4 eller 0 för automatiskt val. Raden BENCH anger tid till första text, tider för enskilda transkriberingar i millisekunder och inställt antal trådar.

@@ -78,6 +78,9 @@ async function run(){
  await sleep(1200)
  console.log(await evaluate('document.body.innerText'))
  
+ if(process.env.THREADS)await evaluate(`const control=document.querySelector('#threads');control.value='${Number(process.env.THREADS)}';control.onchange()`)
+ await evaluate(`window.decodes=[]
+ new MutationObserver(()=>decodes.push(Number(document.body.dataset.inference))).observe(document.body,{attributes:true,attributeFilter:['data-inference']})`)
  const audio=fs.readFileSync('/tmp/hearing-sv.wav').toString('base64')
  await call('Runtime.evaluate',{userGesture:true,expression:`navigator.mediaDevices.getUserMedia=async ()=>{
  const ctx=new AudioContext(), src=ctx.createBufferSource(), dest=ctx.createMediaStreamDestination()
@@ -128,6 +131,8 @@ async function run(){
  }
  await evaluate('document.querySelector("#toggle").click()')
  const progressSeen=await evaluate('window.progressSeen')
+ const timings=await evaluate('window.timings')
+ console.log('BENCH',JSON.stringify({key,peakMiB,first:timings[0]?.[0],last:timings.at(-1),decodes:await evaluate('window.decodes'),threads:await evaluate('document.body.dataset.threads')}))
  console.log({key,peakMiB,progressSeen,passed,threads:await evaluate('document.body.dataset.threads'),timings:await evaluate('window.timings')})
  process.exitCode=passed && progressSeen?0:1
  chrome.kill()

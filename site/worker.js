@@ -8,9 +8,9 @@ wasm.wasmPaths = new URL('./vendor/', location.href).href
 
 wasm.proxy = false
 
-async function initialize({model:key,lowMemory}) {
-  wasm.numThreads = !lowMemory && self.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined'
-    ? Math.min(4,Math.max(1,(navigator.hardwareConcurrency || 2)-1)) : 1
+async function initialize({model:key,threads}) {
+  wasm.numThreads = self.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined'
+    ? threads : 1
   const model=models[key]
   env.allowLocalModels=isBundled(key)
   env.allowRemoteModels=!isBundled(key)
@@ -37,8 +37,9 @@ async function initialize({model:key,lowMemory}) {
           if(draft.trim())postMessage({id,partial:true,text:draft.trim()})
         }
       })
+      const start=performance.now()
       const result = await recognize(pcm, {streamer,language:'sv',task:'transcribe',max_new_tokens:64})
-      postMessage({id,text:result.text.trim()})
+      postMessage({id,text:result.text.trim(),elapsed:Math.round(performance.now()-start)})
     } catch (error) {
       postMessage({error:String(error)})
     }

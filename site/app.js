@@ -4,6 +4,26 @@ const lowMemory=/iPhone|iPad|iPod/.test(navigator.userAgent) ||
 const $ = s=>document.querySelector(s)
 const statusLine=$('#status'), toggle=$('#toggle'), draft=$('#draft')
 const gain=$('#gain'), device=$('#device'), meter=$('meter')
+const threadPicker=$('#threads')
+const parallel=window.crossOriginIsolated && typeof SharedArrayBuffer!=='undefined'
+threadPicker.value=['1','2','4'].includes(localStorage.threads)?localStorage.threads:'0'
+function requestedThreads(){
+  if(!parallel)return 1
+  const cores=navigator.hardwareConcurrency || 2
+  const auto=lowMemory ? (picker.value==='tiny'?2:1) : Math.max(1,cores-1)
+  return Math.min(4,cores,Number(threadPicker.value)||auto)
+}
+function threadInfo(count=requestedThreads(),elapsed){
+  const label=count===1?'1 tråd':count+' trådar'
+  $('#performance').textContent=label+(elapsed!=null?' · '+elapsed+' ms för senaste textningen.':'.')+
+    (!parallel?' Öppna sidan igen för att aktivera fler trådar om webbläsaren stöder det.':
+    count>1?' Välj 1 om enheten blir varm eller sidan laddas om.':'')
+}
+threadPicker.onchange=()=>{
+  unload()
+  localStorage.threads=threadPicker.value
+  threadInfo()
+}
 let size = Number(localStorage.size)||38
 function resize(delta) {
   size = Math.min(90,Math.max(24,size+delta))
@@ -38,6 +58,7 @@ function stop(message='Mikrofon av'){
   if(worker && (!ready || lowMemory))unload()
   if(!saving)$('#loading').hidden=true
   active=false
+  threadPicker.disabled=false
   picker.disabled=saving
   save.disabled=saving || !cache || saved
   session++
@@ -62,15 +83,27 @@ function engineError(error){
   stop('Modellen kunde inte laddas. Kontrollera nätverket eller välj en mindre modell.')
 }
 let decodingStart, displayedStart
-function load(){
+function load(threads=requestedThreads()){
   worker=new Worker('./worker.js',{type:'module'})
   const key=picker.value
   progress('Läser in KB-Whisper '+models[key].label)
   if(lowMemory)sessionStorage.runningModel=key
-  worker.postMessage({model:key,lowMemory})
-  worker.onerror=engineError
+  const current=worker
+  function failed(error){
+    if(worker!==current)return
+    if(threads>1 && active && !ready){
+      unload()
+      threadPicker.value=localStorage.threads='1'
+      threadInfo()
+      statusLine.textContent='Provar igen med en tråd …'
+      load(1)
+    }else engineError(error)
+  }
+  worker.postMessage({model:key,threads})
+  worker.onerror=failed
   worker.onmessage=({data})=>{
-    if(data.error) return engineError(data.error)
+    if(worker!==current)return
+    if(data.error)return failed(data.error)
     if(data.bytes!==undefined){
       const model=models[key]
       if(data.bytes>=model.bytes)progress('Startar KB-Whisper '+model.label+' …')
@@ -81,6 +114,7 @@ function load(){
       $('#loading').hidden=true
       ready=true
       document.body.dataset.threads=data.threads
+      threadInfo(data.threads)
       if(active && node) statusLine.textContent='Lyssnar på svenska'
       return
     }
@@ -97,6 +131,10 @@ function load(){
       timer=setTimeout(()=>draft.textContent='',3000)
     }
     if(data.partial)return
+    if(active && data.id===session){
+      document.body.dataset.inference=data.elapsed
+      threadInfo(Number(document.body.dataset.threads),data.elapsed)
+    }
     busy=false
     // Use the latest audio when the pending request belongs to this phrase.
     if(waiting){
@@ -153,7 +191,7 @@ toggle.onclick=async()=>{
   if(active) return stop()
   const id=++session
   active=true
-  picker.disabled=save.disabled=true
+  threadPicker.disabled=picker.disabled=save.disabled=true
   noise=.001
   device.disabled=true
   toggle.textContent='Stoppa'
@@ -195,7 +233,7 @@ window.addEventListener('pagehide',()=>stop())
 document.addEventListener('visibilitychange',()=>{if(document.hidden && active)stop()})
 
 const picker=$('#model'), save=$('#save')
-const cacheName='direkttext-mobile-v6'
+const cacheName='direkttext-mobile-v7'
 let cache, saved=false, saving=false
 function unload(){
   worker?.terminate()
@@ -222,7 +260,8 @@ async function missing(key){
   for(const file of [...shell,...modelFiles(key)]){
     if(await cache.match(file))continue
     if(!shell.includes(file) || file.startsWith('./vendor/')){
-      if(await caches.match(file,{cacheName:'direkttext-mobile-v5'}) ||
+      if(await caches.match(file,{cacheName:'direkttext-mobile-v6'}) ||
+         await caches.match(file,{cacheName:'direkttext-mobile-v5'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v4'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v3'}))continue
     }
@@ -263,14 +302,17 @@ picker.value=Object.hasOwn(models,localStorage.model)?localStorage.model:(lowMem
 if(lowMemory && sessionStorage.runningModel){
   sessionStorage.removeItem('runningModel')
   picker.value='tiny'
+  threadPicker.value=localStorage.threads='1'
   statusLine.textContent='Förra sessionen avbröts. Prova Tiny.'
 }
 picker.onchange=()=>{
   unload()
+  threadInfo()
   localStorage.model=picker.value
   statusLine.textContent='Redo att starta'
   selection()
 }
+threadInfo()
 selection()
 async function offline(){
   await navigator.serviceWorker.register('./sw.js')

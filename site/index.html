@@ -48,7 +48,16 @@
   <div class="row"><span id="status" role="status">Redo att starta</span><meter aria-label="Ljudnivå" value="0" max="1"></meter></div>
   <button id="toggle">Starta</button>
   <details>
-    <summary>Mikrofon och offline</summary>
+    <summary>Mikrofon, prestanda och offline</summary>
+    <label>CPU-trådar
+      <select id="threads" aria-describedby="performance">
+        <option value="0">Automatiskt</option>
+        <option value="1">1 · skonsamt</option>
+        <option value="2">2 trådar</option>
+        <option value="4">4 trådar</option>
+      </select>
+    </label>
+    <p id="performance"></p>
     <label>Mikrofon <select id="device"><option value="">Systemets val</option></select></label>
     <label>Förstärkning <output for="gain"></output><input type="range" min="10" max="400" step="10" id="gain"></label>
     <button id="save">Spara offline</button>
