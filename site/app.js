@@ -173,7 +173,7 @@ window.addEventListener('pagehide',()=>stop())
 document.addEventListener('visibilitychange',()=>{if(document.hidden && active)stop()})
 
 const picker=$('#model'), save=$('#save')
-const cacheName='direkttext-mobile-v2'
+const cacheName='direkttext-mobile-v3'
 let cache, saved=false, saving=false
 function unload(){
   worker?.terminate()
@@ -193,7 +193,7 @@ function progress(phase,bytes,total){
   $('#amount').textContent=Math.floor(bar.value*100)+' % · '+Math.floor(bytes/1e6)+' av '+Math.round(total/1e6)+' MB'
 }
 const shell=['./vendor/transformers.js','./vendor/ort-wasm-simd-threaded.jsep.mjs',
-  './vendor/ort-wasm-simd-threaded.jsep.wasm','./mic.js','./models.js','./worker.js',
+  './vendor/ort-wasm-simd-threaded.jsep.wasm','./mic.js','./config.js','./models.js','./worker.js',
   './app.js','./style.css','./icon-192.png','./icon-512.png','./app.webmanifest','./index.html','./']
 async function missing(key){
   const files=[]

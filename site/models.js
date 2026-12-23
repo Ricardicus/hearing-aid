@@ -1,5 +1,6 @@
+import {remoteBase} from './config.js'
 export const models = {
-  base: {label:'Base', bytes:186292266},
+  base: {label:'Base', bytes:186292266, revision:remoteBase?'1499d2d2f0c7ed545bd6f2eec85287cf8d8c8b38':undefined},
   small: {label:'Small', bytes:410886836, revision:'3564d61a42fc210ceaa55a22a96dd64478959c78'},
   medium: {label:'Medium', bytes:989932260, revision:'0abe10b9d7f75d0902656e5c06c5c4d549604dc5'}
 }

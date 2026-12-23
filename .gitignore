@@ -1,3 +1,4 @@
 site/models/
 site/vendor/
 *.part
+dist/

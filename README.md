@@ -11,12 +11,26 @@ Dubbelklicka på Start.command och öppna http://127.0.0.1:8787/ i Chrome. Serve
 1. Kör ./setup.sh i mobile/ om modellfilerna saknas. Filerna i site/vendor och site/models ingår inte i Git. Skriptet hämtar och verifierar dem.
 2. Lägg upp **innehållet i site/** på en statisk webbserver med giltig HTTPS. En underkatalog med avslutande snedstreck fungerar. Servern måste tillåta enskilda filer på 160 MB och leverera .mjs som JavaScript och .wasm som application/wasm. Använd inga omskrivningar till index.html för modellfiler.
 3. Öppna HTTPS-adressen på telefonen. Lägg till på hemskärmen via delningsmenyn i Safari eller installationsmenyn i Chrome. Öppna appen från hemskärmen.
-4. På wifi, välj **Mikrofon och offline → Spara offline**. Vänta tills **Tillgänglig offline** visas. Testa genom att stänga och öppna appen i flygplansläge. Webbläsaren kan rensa lagrade filer om utrymmet tar slut.
+4. Välj modell. På wifi, öppna **Mikrofon och offline** och tryck på **Spara** för den valda modellen. Vänta tills **Tillgänglig offline** visas. Testa genom att stänga och öppna appen i flygplansläge. Webbläsaren kan rensa lagrade filer om utrymmet tar slut.
 5. Tryck på **Starta** och tillåt mikrofonen. Vänta tills **Lyssnar på svenska** visas. Byt mikrofon när appen är stoppad. Justera förstärkningen med reglaget. Håll appen synlig. Mikrofonen stängs av när sidan döljs.
+
+## Modellval
+
+Base är förvald. Tryck på **Stoppa** för att byta modell. Webbläsaren kommer ihåg ditt val. Modellen hämtas först när du startar eller väljer att spara den offline.
+
+| KB-Whisper | Modellfiler | Första hämtning inklusive programmet |
+|---|---:|---:|
+| Base | 186 MB | 209 MB |
+| Small | 411 MB | 433 MB |
+| Medium | 990 MB | 1 012 MB |
+
+Base levereras med webbplatsen. Small och Medium hämtas från Kungliga bibliotekets konto KBLab på Hugging Face. Hugging Face får vanliga nedladdningsförfrågningar. Allt ljud och all text bearbetas lokalt. Medium kan kräva mer minne än vad en mobil webbläsare har tillgång till.
+
+Vid start visar stapeln hur mycket av den valda modellen som lästs in. Därefter startar talmotorn. När du sparar offline visas förloppet för varje fil. Spara varje modell du vill kunna köra utan nätverk.
 
 ## Teknik och begränsningar
 
-[KB-Whisper Base](https://huggingface.co/KBLab/kb-whisper-base) från Kungliga biblioteket, kvantiserad ONNX, körs med Transformers.js 3.7.2 och ONNX Runtime Web i en web worker med WebAssembly SIMD. Första hämtningen är cirka 210 MB. Arbetsminnesbehovet är större. Ljudet samplas om till 16 kHz och en enkel nivådetektor delar upp talet vid pauser eller efter 7,5 sekunder. Buller kan utlösa felaktiga undertexter. På långsamma enheter kan texten släpa efter och fraser hoppas över. Storlek och förstärkning sparas lokalt.
+[KB-Whisper Base](https://huggingface.co/KBLab/kb-whisper-base) från Kungliga biblioteket, kvantiserad ONNX, körs med Transformers.js 3.7.2 och ONNX Runtime Web i en web worker med WebAssembly SIMD. Arbetsminnesbehovet är större. Ljudet samplas om till 16 kHz och en enkel nivådetektor delar upp talet vid pauser eller efter 7,5 sekunder. Buller kan utlösa felaktiga undertexter. På långsamma enheter kan texten släpa efter och fraser hoppas över. Storlek och förstärkning sparas lokalt.
 
 Vid ny publicering, byt cacheversion i både site/app.js och site/sw.js. Spara sedan offline igen.
 
@@ -31,3 +45,20 @@ node tests/browser.cjs
 ```
 
 Testet kör Chrome med en tillfällig profil, sparar appen offline, simulerar nätavbrott och matar in syntetiskt tal. Det söker efter Stockholm i undertexten. Kör ONLINE=1 node tests/browser.cjs för att hoppa över offlinesteget.
+
+Testa Small eller Medium med `ONLINE=1 MODEL=small node tests/browser.cjs` respektive `ONLINE=1 MODEL=medium node tests/browser.cjs`. Lägg till `PROBE=1` för att avbryta efter första procenten.
+
+## DigitalOcean App Platform
+
+Använd Git-repot som innehåller package.json. I App Platform väljer du **Static Site** med följande inställningar.
+
+| Fält | Värde |
+|---|---|
+| Source Directory | / (roten av detta repo) |
+| Build Command | npm run build |
+| Output Directory | dist |
+| Index Document | index.html |
+
+Node.js behövs bara vid bygget. Bygget hämtar och kontrollerar bibliotekens kontrollsummor om de saknas och skapar en statisk webbplats på cirka 23 MB. I dist hämtas även Base direkt från KBLab på Hugging Face när användaren väljer Starta eller sparar offline. Publicera enbart dist. Öppna HTTPS-adressen på telefonen. Ingen separat backend, API-nyckel eller GPU behövs.
+
+För att testa bygget lokalt, kör `npm run build` och `python3 -m http.server 8788 --bind 127.0.0.1 --directory dist`. Öppna http://127.0.0.1:8788/ eller kör `PORT=8788 node tests/browser.cjs` i ett annat terminalfönster.
