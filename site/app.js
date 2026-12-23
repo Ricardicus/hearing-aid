@@ -49,6 +49,7 @@ async function devices() {
   if (inputs.some(d=>d.deviceId===selected)) device.value=selected
 }
 let worker, ready=false, busy=false, session=0, active=false, stream, ctx, node, timer
+let updateFrames=10
 let frames=[], silence=0, voiced=0, fresh=0, waiting=null, noise=.001
 function resetPhrase(){
   frames=[]
@@ -91,7 +92,7 @@ enginePicker.value=['webgpu','wasm'].includes(localStorage.engine)?localStorage.
 const engineName={webgpu:'WebGPU',wasm:'CPU'}
 let gpuTimer, retryBlocks, gpuFailure
 function scoreKey(){
-  return 'engine-v1:'+picker.value+':'+requestedThreads()+':'+navigator.userAgent
+  return 'engine-v2:'+picker.value+':'+requestedThreads()+':'+navigator.userAgent
 }
 function getScore(){
   try{return JSON.parse(localStorage.getItem(scoreKey()))}catch{return null}
@@ -107,7 +108,7 @@ function describeEngine(){
   }else if(enginePicker.value==='wasm')engineInfo.textContent='Textning med CPU.'
   else if(!navigator.gpu)engineInfo.textContent='WebGPU saknas. Textning med CPU.'
   else engineInfo.textContent=auto?'Vid första start jämförs WebGPU och CPU med ett testljud. Det kan ta en stund.':
-    'WebGPU är experimentellt. CPU tar över vid fel.'
+    'WebGPU bearbetar ljudet och CPU skriver ut orden. CPU tar över vid fel.'
 }
 enginePicker.onchange=()=>{
   unload()
@@ -126,9 +127,11 @@ function startEngine(){
   const device=choice==='webgpu' && navigator.gpu?'webgpu':'wasm'
   if(lowMemory)sessionStorage.runningModel=picker.value
   if(device!==choice)engineInfo.textContent='WebGPU saknas. Textning med CPU.'
-  load(device,requestedThreads(),auto && !score && device==='webgpu')
+  // Test GPU last so its compiled shaders are still warm if it wins.
+  if(auto && !score && device==='webgpu')load('wasm',requestedThreads(),true)
+  else load(device,requestedThreads())
 }
-function load(device,threads,measure=false,gpuScore=null){
+function load(device,threads,measure=false,cpuScore=null){
   const key=picker.value
   const gpu=device==='webgpu'
   const label=engineName[device]
@@ -166,7 +169,7 @@ function load(device,threads,measure=false,gpuScore=null){
       return
     }
     if(data.measuring){
-      progress('Testar '+label+(gpu?' · 1 av 2':' · 2 av 2'))
+      progress('Testar '+label+(gpu?' · 2 av 2':' · 1 av 2'))
       if(gpu)gpuTimer=setTimeout(()=>failed(Error('WebGPU timeout')),60000)
       return
     }
@@ -184,18 +187,18 @@ function load(device,threads,measure=false,gpuScore=null){
     if(data.ready) {
       clearTimeout(gpuTimer)
       // Release one model before allocating the other on memory-limited phones.
-      if(measure && gpu){
+      if(measure && !gpu){
         unload()
-        load('wasm',threads,true,data.score)
+        load('webgpu',threads,true,data.score)
         return
       }
       if(measure){
-        const winner=gpuScore<data.score?'webgpu':'wasm'
-        localStorage.setItem(scoreKey(),JSON.stringify({winner,webgpu:gpuScore,wasm:data.score}))
+        const winner=data.score<cpuScore?'webgpu':'wasm'
+        localStorage.setItem(scoreKey(),JSON.stringify({winner,webgpu:data.score,wasm:cpuScore}))
         describeEngine()
-        if(winner==='webgpu'){
+        if(winner==='wasm'){
           unload()
-          load('webgpu',threads)
+          load('wasm',threads)
           return
         }
       }
@@ -225,6 +228,9 @@ function load(device,threads,measure=false,gpuScore=null){
     clearTimeout(gpuTimer)
     retryBlocks=null
     if(active && data.id===session){
+      // Target roughly 60% utilization on fast devices. Slow devices keep
+      // only the newest pending snapshot rather than building up a queue.
+      updateFrames=Math.max(9,Math.min(15,Math.ceil(data.elapsed/60)))
       document.body.dataset.inference=data.elapsed
       threadInfo(Number(document.body.dataset.threads),data.elapsed)
     }
@@ -278,7 +284,7 @@ function capture({data}){
   fresh++
   const first=frames.length-fresh<=3
   const final=silence>=5 || frames.length>=75
-  if(voiced>=2 && (final || (fresh>=(first ? 9 : 15) && silence===0))){
+  if(voiced>=2 && (final || (fresh>=(first ? 7 : updateFrames) && silence===0))){
     send(frames.slice())
     fresh=0
   }
@@ -290,6 +296,7 @@ toggle.onclick=async()=>{
   active=true
   threadPicker.disabled=enginePicker.disabled=retest.disabled=picker.disabled=save.disabled=true
   noise=.001
+  updateFrames=10
   device.disabled=true
   toggle.textContent='Stoppa'
   toggle.className='active'
@@ -331,7 +338,7 @@ window.addEventListener('pagehide',()=>stop())
 document.addEventListener('visibilitychange',()=>{if(document.hidden && active)stop()})
 
 const picker=$('#model'), save=$('#save')
-const cacheName='direkttext-mobile-v8'
+const cacheName='direkttext-mobile-v9'
 let cache, saved=false, saving=false
 function unload(){
   clearTimeout(gpuTimer)
@@ -353,14 +360,15 @@ function progress(phase,bytes,total){
   $('#amount').textContent=Math.floor(bar.value*100)+' % · '+Math.floor(bytes/1e6)+' av '+Math.round(total/1e6)+' MB'
 }
 const shell=['./vendor/transformers-4.3.2.js','./vendor/ort-wasm-simd-threaded.asyncify.mjs',
-  './vendor/ort-wasm-simd-threaded.asyncify.wasm','./mic.js','./config.js','./models.js','./worker.js',
+  './vendor/ort-wasm-simd-threaded.asyncify.wasm','./mic.js','./config.js','./models.js','./features.js','./worker.js',
   './app.js','./style.css','./icon-192.png','./icon-512.png','./app.webmanifest','./index.html','./']
 async function missing(key){
   const files=[]
   for(const file of [...shell,...modelFiles(key)]){
     if(await cache.match(file))continue
     if(!shell.includes(file) || file.startsWith('./vendor/')){
-      if(await caches.match(file,{cacheName:'direkttext-mobile-v7'}) ||
+      if(await caches.match(file,{cacheName:'direkttext-mobile-v8'}) ||
+         await caches.match(file,{cacheName:'direkttext-mobile-v7'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v6'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v5'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v4'}) ||

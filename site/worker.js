@@ -1,5 +1,6 @@
 import {env,pipeline,TextStreamer} from './vendor/transformers-4.3.2.js'
 
+import {whisperFeatures} from './features.js'
 import {models,isBundled,modelName} from './models.js'
 env.allowLocalModels = false
 env.allowRemoteModels = true
@@ -8,6 +9,14 @@ const wasm = env.backends.onnx.wasm
 wasm.wasmPaths = new URL('./vendor/', location.href).href
 
 wasm.proxy = false
+
+async function transcribe(recognize,pcm,options){
+  const extract=recognize.processor.feature_extractor
+  const hop=extract.config.hop_length
+  const inputs=await whisperFeatures(extract,pcm)
+  const tokens=await recognize.model.generate({inputs,num_frames:Math.floor(pcm.length/hop),...options})
+  return {text:recognize.tokenizer.decode(tokens[0].tolist(),{skip_special_tokens:true})}
+}
 
 // A repeatable voiced signal and fixed decoder length keep the two trials
 // comparable. Do one warm-up to exclude shader compilation from the timing.
@@ -18,7 +27,7 @@ async function benchmark(recognize) {
   })
   async function trial(){
     const start=performance.now()
-    await recognize(pcm,{language:'sv',task:'transcribe',min_new_tokens:8,max_new_tokens:8})
+    await transcribe(recognize,pcm,{language:'sv',task:'transcribe',min_new_tokens:8,max_new_tokens:8})
     return performance.now()-start
   }
   await trial()
@@ -54,8 +63,11 @@ async function initialize({model:key,threads,device,measure}) {
     previous=percent
     postMessage({bytes})
   }
+  // Encode once on GPU. Keep the token-by-token loop on CPU to avoid
+  // synchronizing the GPU with JavaScript for each new token.
+  const backend=device==='webgpu'?{encoder_model:'webgpu',decoder_model_merged:'wasm'}:'wasm'
   const recognize = await pipeline('automatic-speech-recognition',modelName(key),
-    {device,dtype:model.dtype||'q8',revision:model.revision||'main',progress_callback})
+    {device:backend,dtype:model.dtype||'q8',revision:model.revision||'main',progress_callback})
   if(device==='webgpu'){
     const gpu=env.backends.onnx.webgpu.device
     if(!gpu)throw Error('WebGPU startade inte')
@@ -79,7 +91,7 @@ async function initialize({model:key,threads,device,measure}) {
         }
       })
       const start=performance.now()
-      const result = await recognize(pcm, {streamer,language:'sv',task:'transcribe',max_new_tokens:64})
+      const result = await transcribe(recognize,pcm,{streamer,language:'sv',task:'transcribe',max_new_tokens:64})
       if(invalid(result.text))throw Error('WebGPU gav ingen läsbar text')
       postMessage({id,text:result.text.trim(),elapsed:Math.round(performance.now()-start)})
     } catch (error) {

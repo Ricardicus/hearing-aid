@@ -46,7 +46,7 @@ Vid start visar stapeln hur mycket av den valda modellen som lästs in. Därefte
 Stoppa textningen och öppna **Mikrofon, prestanda och offline → Talmotor**. Under textning ser du den aktiva motorn bredvid mikrofonstatusen.
 
 - **Auto** jämför WebGPU och CPU när webbläsaren erbjuder WebGPU. En motor i taget kör ett syntetiskt testljud. Efter uppvärmning används medeltiden för två körningar per motor. Appen väljer den snabbaste och sparar resultatet för modellen, webbläsaren och antalet CPU-trådar. Tryck på **Testa igen vid nästa start** för att göra om mätningen.
-- **WebGPU** är experimentellt. Vid fel eller om stöd saknas går appen över till CPU. Övergången kan pausa textningen medan modellen laddas om.
+- **WebGPU** låter grafikkretsen bearbeta ljudet. CPU:n avkodar sedan orden så att appen slipper vänta på grafikkretsen för varje del av ett ord. Vid fel eller om stöd saknas går appen över till CPU. Övergången kan pausa textningen medan modellen laddas om.
 - **CPU** hoppar över GPU-testet. Prova detta läge med Tiny om telefonen blir varm eller sidan laddas om.
 
 Första jämförelsen kan ta tid och modellen kan behöva hämtas flera gånger. Spara gärna modellen offline på wifi först. Vänta tills **Lyssnar på svenska** visas innan du börjar prata. Mätningen avser beräkningstid för testljudet. Den säger inget om textens riktighet eller hela fördröjningen.
@@ -54,6 +54,8 @@ Första jämförelsen kan ta tid och modellen kan behöva hämtas flera gånger.
 ## Snabbare textning
 
 Välj Tiny för lägre fördröjning. Base Q4F16 är ett alternativ att prova på mobilen. Det hade lägre minnesförbrukning än Base Q8 i Chrome på Mac med iPhone-inställningarna. Base Q4 gav ingen tydlig minnesvinst. Safari kan ge andra resultat. De första orden visas medan modellen arbetar och kan korrigeras i nästa uppdatering.
+
+Appen börjar tolka en ny fras efter ungefär 0,7 sekunder vid sammanhängande tal. Under fortsatt tal skickar den nytt ljud till modellen var 0,9–1,5 sekund beroende på hur snabbt enheten arbetar. Vid en paus på en halv sekund skickas frasen för en sista tolkning. Om modellen är upptagen väntar bara det senaste ljudavsnittet på sin tur.
 
 Öppna sidan igen efter första besöket. Appens service worker aktiverar då isolering så att WebAssembly kan använda upp till fyra trådar. Webbläsare utan stöd använder en tråd. För att få flertrådskörning redan vid första besöket kan värden skicka HTTP-rubrikerna `Cross-Origin-Opener-Policy: same-origin` och `Cross-Origin-Embedder-Policy: require-corp` för sidan och arbetsskripten.
 
@@ -102,7 +104,9 @@ För att testa bygget lokalt, kör `npm run build` och `python3 -m http.server 8
 Kör `MEMORY=1 IOS=1 ONLINE=1 MODEL=baseq4f16 node tests/browser.cjs` efter att du skapat ljudklippet. Upprepa med tiny, base eller baseq4. IOS aktiverar webbappens iPhone-inställningar i Chrome. Minnesmätningen avser den största observerade RSS-nivån för en renderingsprocess, samplad var 200 ms. Tiderna mäts från uppspelning efter att modellen laddats. Testet mäter inte Safari på en fysisk iPhone.
 
 
-För att jämföra trådar med samma inspelning, kör `IOS=1 MEMORY=1 ONLINE=1 REVISIT=1 MODEL=tiny THREADS=2 node tests/browser.cjs`. Byt 2 mot 1, 4 eller 0 för automatiskt val. Raden BENCH anger tid till första text, tider för enskilda transkriberingar i millisekunder och inställt antal trådar.
+För att jämföra trådar med samma inspelning, kör `IOS=1 MEMORY=1 ONLINE=1 REVISIT=1 MODEL=tiny THREADS=2 node tests/browser.cjs`. Byt 2 mot 1, 4 eller 0 för automatiskt val. Raden BENCH anger starttid (`loadMs`), tid från uppspelning till första text (`first`) och till ordet Stockholm (`complete`) samt tider för enskilda transkriberingar (`decodes`). Alla tider anges i millisekunder.
+
+Kör `FEATURE_TEST=1 node tests/browser.cjs` för att jämföra den optimerade ljudbehandlingen med Transformers.js för tystnad och tre olika ljudlängder. Testet kontrollerar att modellen får samma indata när appen återanvänder den sista tysta ljudramen för att fylla ut till 30 sekunder.
 
 
 ### Kontrollera talmotorerna
