@@ -4,7 +4,7 @@ En fristående webbapp för svenska undertexter. Ljud och text behandlas i webbl
 
 ## GitHub Pages
 
-Vid push till main kör GitHub Actions `npm run build:pages` och publicerar `pages-dist/`. Bygget hämtar och verifierar Tiny, Base, Base Q4, Base Q4F16 och Small med SHA-256. Webbplatsen är cirka 968 MB. Telefonen hämtar bara den valda modellen. Medium hämtas från Hugging Face eftersom alla modellerna tillsammans överskrider gränsen på 1 GB för GitHub Pages.
+Vid push till main kör GitHub Actions `npm run build:pages` och publicerar `pages-dist/`. Bygget hämtar och verifierar Tiny, Base, Base Q4, Base Q4F16 och Small med SHA-256. Webbplatsen är cirka 974 MB. Telefonen hämtar bara den valda modellen. Medium hämtas från Hugging Face eftersom alla modellerna tillsammans överskrider gränsen på 1 GB för GitHub Pages.
 
 Modellfilerna ingår i publiceringen. I Git finns versionsnummer och kontrollsummor för att kunna återskapa samma filer. För lokal kontroll av hela publiceringen behövs ungefär 1 GB ledigt utrymme. Kör `npm run build:pages` och sedan `python3 -m http.server 8790 --bind 127.0.0.1 --directory pages-dist`.
 
@@ -30,16 +30,26 @@ Tiny är förvald på iPhone och iPad. Base är förvald på övriga enheter. Tr
 
 | KB-Whisper | Modellfiler | Första hämtning inklusive programmet |
 |---|---:|---:|
-| Tiny | 124 MB | 146 MB |
-| Base | 186 MB | 209 MB |
-| Base Q4 | 146 MB | 169 MB |
-| Base Q4F16 | 87 MB | 109 MB |
-| Small | 411 MB | 433 MB |
-| Medium | 990 MB | 1 012 MB |
+| Tiny | 124 MB | 151 MB |
+| Base | 186 MB | 214 MB |
+| Base Q4 | 146 MB | 174 MB |
+| Base Q4F16 | 87 MB | 114 MB |
+| Small | 411 MB | 438 MB |
+| Medium | 990 MB | 1 017 MB |
 
 Vid lokal körning levereras Base med webbplatsen. Övriga modeller hämtas från Kungliga bibliotekets konto KBLab på Hugging Face. Hugging Face får vanliga nedladdningsförfrågningar. Allt ljud och all text bearbetas lokalt. Medium kan kräva mer minne än vad en mobil webbläsare har tillgång till.
 
 Vid start visar stapeln hur mycket av den valda modellen som lästs in. Därefter startar talmotorn. När du sparar offline visas förloppet för varje fil. Spara varje modell du vill kunna köra utan nätverk.
+
+## Talmotor
+
+Stoppa textningen och öppna **Mikrofon, prestanda och offline → Talmotor**. Under textning ser du den aktiva motorn bredvid mikrofonstatusen.
+
+- **Auto** jämför WebGPU och CPU när webbläsaren erbjuder WebGPU. En motor i taget kör ett syntetiskt testljud. Efter uppvärmning används medeltiden för två körningar per motor. Appen väljer den snabbaste och sparar resultatet för modellen, webbläsaren och antalet CPU-trådar. Tryck på **Testa igen vid nästa start** för att göra om mätningen.
+- **WebGPU** är experimentellt. Vid fel eller om stöd saknas går appen över till CPU. Övergången kan pausa textningen medan modellen laddas om.
+- **CPU** hoppar över GPU-testet. Prova detta läge med Tiny om telefonen blir varm eller sidan laddas om.
+
+Första jämförelsen kan ta tid och modellen kan behöva hämtas flera gånger. Spara gärna modellen offline på wifi först. Vänta tills **Lyssnar på svenska** visas innan du börjar prata. Mätningen avser beräkningstid för testljudet. Den säger inget om textens riktighet eller hela fördröjningen.
 
 ## Snabbare textning
 
@@ -53,7 +63,7 @@ Tiden i millisekunder visar hur lång tid modellen behövde för den senaste lju
 
 ## Teknik och begränsningar
 
-[KB-Whisper Base](https://huggingface.co/KBLab/kb-whisper-base) från Kungliga biblioteket, kvantiserad ONNX, körs med Transformers.js 3.7.2 och ONNX Runtime Web i en web worker med WebAssembly SIMD. Arbetsminnesbehovet är större. Ljudet samplas om till 16 kHz och en enkel nivådetektor delar upp talet vid pauser eller efter 7,5 sekunder. Buller kan utlösa felaktiga undertexter. På långsamma enheter kan texten släpa efter och fraser hoppas över. Storlek och förstärkning sparas lokalt.
+[KB-Whisper Base](https://huggingface.co/KBLab/kb-whisper-base) från Kungliga biblioteket, kvantiserad ONNX, körs med Transformers.js 4.3.2 och ONNX Runtime Web i en web worker med WebAssembly SIMD eller WebGPU. Arbetsminnesbehovet är större. Ljudet samplas om till 16 kHz och en enkel nivådetektor delar upp talet vid pauser eller efter 7,5 sekunder. Buller kan utlösa felaktiga undertexter. På långsamma enheter kan texten släpa efter och fraser hoppas över. Storlek och förstärkning sparas lokalt.
 
 Vid ny publicering, byt cacheversion i både site/app.js och site/sw.js. Spara sedan offline igen.
 
@@ -82,7 +92,7 @@ Använd Git-repot som innehåller package.json. I App Platform väljer du **Stat
 | Output Directory | dist |
 | Index Document | index.html |
 
-Node.js behövs bara vid bygget. Bygget hämtar och kontrollerar bibliotekens kontrollsummor om de saknas och skapar en statisk webbplats på cirka 23 MB. I dist hämtas även Base direkt från KBLab på Hugging Face när användaren väljer Starta eller sparar offline. Publicera enbart dist. Öppna HTTPS-adressen på telefonen. Ingen separat backend, API-nyckel eller GPU behövs.
+Node.js behövs bara vid bygget. Bygget hämtar och kontrollerar bibliotekens kontrollsummor om de saknas och skapar en statisk webbplats på cirka 28 MB. I dist hämtas även Base direkt från KBLab på Hugging Face när användaren väljer Starta eller sparar offline. Publicera enbart dist. Öppna HTTPS-adressen på telefonen. Ingen separat backend, API-nyckel eller GPU behövs.
 
 För att testa bygget lokalt, kör `npm run build` och `python3 -m http.server 8788 --bind 127.0.0.1 --directory dist`. Öppna http://127.0.0.1:8788/ eller kör `PORT=8788 node tests/browser.cjs` i ett annat terminalfönster.
 
@@ -93,3 +103,14 @@ Kör `MEMORY=1 IOS=1 ONLINE=1 MODEL=baseq4f16 node tests/browser.cjs` efter att 
 
 
 För att jämföra trådar med samma inspelning, kör `IOS=1 MEMORY=1 ONLINE=1 REVISIT=1 MODEL=tiny THREADS=2 node tests/browser.cjs`. Byt 2 mot 1, 4 eller 0 för automatiskt val. Raden BENCH anger tid till första text, tider för enskilda transkriberingar i millisekunder och inställt antal trådar.
+
+
+### Kontrollera talmotorerna
+
+Kör följande i Chrome på en Mac med WebGPU och testklippet ovan. Varje test får en egen tillfällig profil.
+
+```sh
+IOS=1 MODEL=tiny ENGINE=auto CHECK_AUTO=1 node tests/browser.cjs
+IOS=1 ENGINE=webgpu EXPECT_FINAL=webgpu node tests/browser.cjs
+ONLINE=1 REVISIT=1 ENGINE=webgpu EXPECT_ENGINE=webgpu FAIL_GPU=1 EXPECT_FINAL=wasm node tests/browser.cjs
+```

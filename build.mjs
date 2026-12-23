@@ -49,8 +49,10 @@ async function asset(file,url){
 }
 for(const file of checksums.keys()){
   if(!file.startsWith('vendor/'))continue
-  const name=file.slice(7).replace('transformers.js','transformers.min.js')
-  await asset(file,'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2/dist/'+name)
+  const assetPath=file.endsWith('transformers-4.3.2.js')
+    ? '@huggingface/transformers@4.3.2/dist/transformers.min.js'
+    : 'onnxruntime-web@1.31.0-dev.20260914-8d85527a0/dist/'+file.slice(7)
+  await asset(file,'https://cdn.jsdelivr.net/npm/'+assetPath)
 }
 if(pages){
   await copyFile('MODEL-LICENSE.txt',output+'/MODEL-LICENSE.txt')

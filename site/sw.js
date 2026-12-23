@@ -1,4 +1,4 @@
-const version='direkttext-mobile-v7'
+const version='direkttext-mobile-v8'
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()))
 self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()))
 
@@ -42,7 +42,7 @@ self.addEventListener('fetch',event=>{
     let response=await cache.match(request)
     if(response?.headers.has('X-Caption-Parts'))return streamParts(cache,request,response)
     if(!response && (!local || /\/(models|vendor)\//.test(url.pathname))){
-      for(const old of ['direkttext-mobile-v6','direkttext-mobile-v5','direkttext-mobile-v4','direkttext-mobile-v3','direkttext-mobile-v1']){
+      for(const old of ['direkttext-mobile-v7','direkttext-mobile-v6','direkttext-mobile-v5','direkttext-mobile-v4','direkttext-mobile-v3','direkttext-mobile-v1']){
         response=await caches.match(request,{cacheName:old})
         if(response?.headers.has('X-Caption-Parts'))return streamParts(await caches.open(old),request,response)
         if(response)break

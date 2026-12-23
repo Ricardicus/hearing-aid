@@ -8,10 +8,11 @@ download(){
   fi
 }
 mkdir -p vendor models/KBLab/kb-whisper-base/onnx
-dist=https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2/dist
-download vendor/transformers.js "$dist/transformers.min.js"
+dist=https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist
+download vendor/transformers-4.3.2.js "$dist/transformers.min.js"
+dist=https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.0-dev.20260914-8d85527a0/dist
 for ext in mjs wasm; do
-  file=ort-wasm-simd-threaded.jsep.$ext
+  file=ort-wasm-simd-threaded.asyncify.$ext
   download vendor/$file "$dist/$file"
 done
 model=KBLab/kb-whisper-base

@@ -45,10 +45,19 @@
     <progress aria-label="Inläsning" max="1"></progress>
     <div id="amount"></div>
   </div>
-  <div class="row"><span id="status" role="status">Redo att starta</span><meter aria-label="Ljudnivå" value="0" max="1"></meter></div>
+  <div class="row"><span id="status" role="status">Redo att starta</span><small id="active-engine"></small><meter aria-label="Ljudnivå" value="0" max="1"></meter></div>
   <button id="toggle">Starta</button>
   <details>
     <summary>Mikrofon, prestanda och offline</summary>
+    <label>Talmotor
+      <select id="engine" aria-describedby="engine-info">
+        <option value="auto">Auto</option>
+        <option value="webgpu">WebGPU · test</option>
+        <option value="wasm">CPU</option>
+      </select>
+    </label>
+    <p id="engine-info" role="status"></p>
+    <button id="retest" hidden>Testa igen vid nästa start</button>
     <label>CPU-trådar
       <select id="threads" aria-describedby="performance">
         <option value="0">Automatiskt</option>

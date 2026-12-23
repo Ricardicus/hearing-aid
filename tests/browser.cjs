@@ -78,6 +78,11 @@ async function run(){
  await sleep(1200)
  console.log(await evaluate('document.body.innerText'))
  
+ if(process.env.ENGINE){
+   const engine=JSON.stringify(process.env.ENGINE)
+   await evaluate(`const engine=document.querySelector('#engine');engine.value=${engine};engine.onchange()`)
+   if(await evaluate('engine.value')!==process.env.ENGINE)throw Error('Incorrect engine')
+ }
  if(process.env.THREADS)await evaluate(`const control=document.querySelector('#threads');control.value='${Number(process.env.THREADS)}';control.onchange()`)
  await evaluate(`window.decodes=[]
  new MutationObserver(()=>decodes.push(Number(document.body.dataset.inference))).observe(document.body,{attributes:true,attributeFilter:['data-inference']})`)
@@ -90,6 +95,17 @@ async function run(){
  await evaluate(`window.progressSeen=false;new MutationObserver(()=>{
     if(document.querySelector('#amount').textContent.includes('%'))window.progressSeen=true
  }).observe(document.querySelector('#amount'),{childList:true})`)
+ if(process.env.FAIL_GPU){
+   await evaluate(`window.Worker=class extends Worker{
+     postMessage(data,transfer){
+       if(data.device)this.gpu=data.device==='webgpu'
+       if(this.gpu && data.pcm){
+         window.injectedFailure=true
+         this.dispatchEvent(new MessageEvent('message',{data:{error:'Simulated GPU failure'}}))
+       }else super.postMessage(data,transfer)
+     }
+   }`)
+ }
  await evaluate('document.querySelector("#toggle").click()')
  if(process.env.PROBE){
    for(let i=0;i<60;i++){
@@ -112,6 +128,16 @@ async function run(){
    if(i%20===0)console.log(await evaluate('document.querySelector("#loading").innerText'))
    if(i===239 || status.includes('kunde inte'))throw Error(status)
  }
+ console.log('ENGINE',await evaluate(`[document.body.dataset.engine,document.querySelector('#engine-info').textContent,!!navigator.gpu]`))
+ if(process.env.EXPECT_ENGINE && await evaluate('document.body.dataset.engine')!==process.env.EXPECT_ENGINE)throw Error('Unexpected engine')
+ if(process.env.CHECK_AUTO){
+   const ok=await evaluate(`Object.keys(localStorage).some(k=>{
+     if(!k.startsWith('engine-v1:'))return false
+     const {winner,webgpu,wasm}=JSON.parse(localStorage[k])
+     return wasm>0 && webgpu>0 && winner===(webgpu<wasm?'webgpu':'wasm') && winner===document.body.dataset.engine
+   })`)
+   if(!ok)throw Error('Auto did not select the faster engine')
+ }
  await evaluate(`window.timings=[]
  const start=performance.now()+250
  new MutationObserver(()=>{
@@ -121,17 +147,19 @@ async function run(){
  window.playClip()`)
 
  let passed=false
- for(let i=0;i<90;i++){
+ for(let i=0;i<Number(process.env.WAIT_SECONDS||90);i++){
    await sleep(1000)
    const result=await evaluate('document.body.innerText')
    if(i%10===0 || result?.includes("Stockholm"))console.log(result)
-   if(result?.includes("Kunde inte")) break
+   if(result?.includes("Kunde inte") || result?.includes("!!!!!!!!")) break
    if(result?.includes('Stockholm'))passed=true
    if(passed && !result.includes('Stockholm'))break
  }
  await evaluate('document.querySelector("#toggle").click()')
  const progressSeen=await evaluate('window.progressSeen')
  const timings=await evaluate('window.timings')
+ if(process.env.FAIL_GPU && !await evaluate('window.injectedFailure'))throw Error('GPU failure was not simulated')
+ if(process.env.EXPECT_FINAL && await evaluate('document.body.dataset.engine')!==process.env.EXPECT_FINAL)throw Error('Unexpected final engine')
  console.log('BENCH',JSON.stringify({key,peakMiB,first:timings[0]?.[0],last:timings.at(-1),decodes:await evaluate('window.decodes'),threads:await evaluate('document.body.dataset.threads')}))
  console.log({key,peakMiB,progressSeen,passed,threads:await evaluate('document.body.dataset.threads'),timings:await evaluate('window.timings')})
  process.exitCode=passed && progressSeen?0:1

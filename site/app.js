@@ -22,6 +22,7 @@ function threadInfo(count=requestedThreads(),elapsed){
 threadPicker.onchange=()=>{
   unload()
   localStorage.threads=threadPicker.value
+  describeEngine()
   threadInfo()
 }
 let size = Number(localStorage.size)||38
@@ -55,10 +56,12 @@ function resetPhrase(){
 }
 function stop(message='Mikrofon av'){
   if(lowMemory && active)sessionStorage.removeItem('runningModel')
-  if(worker && (!ready || lowMemory))unload()
+  if(worker && (!ready || lowMemory || gpuFailure))unload()
   if(!saving)$('#loading').hidden=true
   active=false
-  threadPicker.disabled=false
+  threadPicker.disabled=enginePicker.disabled=retest.disabled=false
+  $('#active-engine').textContent=''
+  retryBlocks=null
   picker.disabled=saving
   save.disabled=saving || !cache || saved
   session++
@@ -83,39 +86,127 @@ function engineError(error){
   stop('Modellen kunde inte laddas. Kontrollera nätverket eller välj en mindre modell.')
 }
 let decodingStart, displayedStart
-function load(threads=requestedThreads()){
-  worker=new Worker('./worker.js',{type:'module'})
+const enginePicker=$('#engine'), engineInfo=$('#engine-info'), retest=$('#retest')
+enginePicker.value=['webgpu','wasm'].includes(localStorage.engine)?localStorage.engine:'auto'
+const engineName={webgpu:'WebGPU',wasm:'CPU'}
+let gpuTimer, retryBlocks, gpuFailure
+function scoreKey(){
+  return 'engine-v1:'+picker.value+':'+requestedThreads()+':'+navigator.userAgent
+}
+function getScore(){
+  try{return JSON.parse(localStorage.getItem(scoreKey()))}catch{return null}
+}
+function describeEngine(){
+  const score=getScore()
+  const auto=enginePicker.value==='auto'
+  retest.hidden=!auto || !score
+  retest.disabled=active
+  if(auto && score){
+    engineInfo.textContent=score.failed?'WebGPU kunde inte användas. Auto väljer CPU.':
+      'Auto väljer '+engineName[score.winner]+' · WebGPU '+score.webgpu+' ms · CPU '+score.wasm+' ms'
+  }else if(enginePicker.value==='wasm')engineInfo.textContent='Textning med CPU.'
+  else if(!navigator.gpu)engineInfo.textContent='WebGPU saknas. Textning med CPU.'
+  else engineInfo.textContent=auto?'Vid första start jämförs WebGPU och CPU med ett testljud. Det kan ta en stund.':
+    'WebGPU är experimentellt. CPU tar över vid fel.'
+}
+enginePicker.onchange=()=>{
+  unload()
+  localStorage.engine=enginePicker.value
+  describeEngine()
+}
+retest.onclick=()=>{
+  localStorage.removeItem(scoreKey())
+  unload()
+  describeEngine()
+}
+function startEngine(){
+  const auto=enginePicker.value==='auto'
+  const score=auto && getScore()
+  const choice=auto?(score?.winner||'webgpu'):enginePicker.value
+  const device=choice==='webgpu' && navigator.gpu?'webgpu':'wasm'
+  if(lowMemory)sessionStorage.runningModel=picker.value
+  if(device!==choice)engineInfo.textContent='WebGPU saknas. Textning med CPU.'
+  load(device,requestedThreads(),auto && !score && device==='webgpu')
+}
+function load(device,threads,measure=false,gpuScore=null){
   const key=picker.value
-  progress('Läser in KB-Whisper '+models[key].label)
-  if(lowMemory)sessionStorage.runningModel=key
-  const current=worker
+  const gpu=device==='webgpu'
+  const label=engineName[device]
+  const current=new Worker('./worker.js',{type:'module'})
+  worker=current
+  progress('Läser in KB-Whisper '+models[key].label+' · '+label)
   function failed(error){
     if(worker!==current)return
-    if(threads>1 && active && !ready){
+    if(gpu && active){
+      console.warn('WebGPU',error)
+      const pending=waiting||retryBlocks
+      unload()
+      if(enginePicker.value==='auto')localStorage.setItem(scoreKey(),JSON.stringify({failed:true,winner:'wasm'}))
+      engineInfo.textContent='WebGPU kunde inte användas. Byter till CPU.'
+      statusLine.textContent='Byter till CPU …'
+      waiting=pending
+      load('wasm',threads)
+    }else if(threads>1 && active && !ready){
       unload()
       threadPicker.value=localStorage.threads='1'
       threadInfo()
       statusLine.textContent='Provar igen med en tråd …'
-      load(1)
+      load('wasm',1)
     }else engineError(error)
   }
-  worker.postMessage({model:key,threads})
-  worker.onerror=failed
-  worker.onmessage=({data})=>{
+  gpuFailure=gpu?failed:null
+  if(gpu)gpuTimer=setTimeout(()=>failed(Error('WebGPU timeout')),15000)
+  current.postMessage({model:key,threads,device,measure})
+  current.onerror=failed
+  current.onmessage=({data})=>{
     if(worker!==current)return
     if(data.error)return failed(data.error)
+    if(data.loading){
+      clearTimeout(gpuTimer)
+      return
+    }
+    if(data.measuring){
+      progress('Testar '+label+(gpu?' · 1 av 2':' · 2 av 2'))
+      if(gpu)gpuTimer=setTimeout(()=>failed(Error('WebGPU timeout')),60000)
+      return
+    }
     if(data.bytes!==undefined){
       const model=models[key]
-      if(data.bytes>=model.bytes)progress('Startar KB-Whisper '+model.label+' …')
-      else progress('Läser in KB-Whisper '+model.label,data.bytes,model.bytes)
+      if(data.bytes>=model.bytes){
+        progress('Startar KB-Whisper '+model.label+' · '+label)
+        if(gpu){
+          clearTimeout(gpuTimer)
+          gpuTimer=setTimeout(()=>failed(Error('WebGPU timeout')),60000)
+        }
+      }else progress('Läser in KB-Whisper '+model.label+' · '+label,data.bytes,model.bytes)
       return
     }
     if(data.ready) {
+      clearTimeout(gpuTimer)
+      // Release one model before allocating the other on memory-limited phones.
+      if(measure && gpu){
+        unload()
+        load('wasm',threads,true,data.score)
+        return
+      }
+      if(measure){
+        const winner=gpuScore<data.score?'webgpu':'wasm'
+        localStorage.setItem(scoreKey(),JSON.stringify({winner,webgpu:gpuScore,wasm:data.score}))
+        describeEngine()
+        if(winner==='webgpu'){
+          unload()
+          load('webgpu',threads)
+          return
+        }
+      }
       $('#loading').hidden=true
       ready=true
       document.body.dataset.threads=data.threads
+      document.body.dataset.engine=device
+      $('#active-engine').textContent=label
       threadInfo(data.threads)
       if(active && node) statusLine.textContent='Lyssnar på svenska'
+      if(waiting)send(waiting)
       return
     }
     if(active && data.id===session && data.text) {
@@ -131,6 +222,8 @@ function load(threads=requestedThreads()){
       timer=setTimeout(()=>draft.textContent='',3000)
     }
     if(data.partial)return
+    clearTimeout(gpuTimer)
+    retryBlocks=null
     if(active && data.id===session){
       document.body.dataset.inference=data.elapsed
       threadInfo(Number(document.body.dataset.threads),data.elapsed)
@@ -147,8 +240,12 @@ function load(threads=requestedThreads()){
 }
 // Keep only the newest pending snapshot so slow devices cannot build up a backlog.
 function send(blocks){
-  if(busy){waiting=blocks;return}
+  if(busy || !ready){waiting=blocks;return}
   busy=true
+  if(gpuFailure){
+    retryBlocks=blocks
+    gpuTimer=setTimeout(gpuFailure,30000,Error('WebGPU timeout'))
+  }
   decodingStart=blocks[0]
   waiting=null
   const pcm=new Float32Array(blocks.length*1600+3200)
@@ -156,7 +253,7 @@ function send(blocks){
   worker.postMessage({id:session,pcm},[pcm.buffer])
 }
 function capture({data}){
-  if(!active || !ready) return
+  if(!active || (!ready && !waiting)) return
   let sum=0
   const factor=gain.value/100
   for(let i=0;i<data.length;i++){
@@ -191,7 +288,7 @@ toggle.onclick=async()=>{
   if(active) return stop()
   const id=++session
   active=true
-  threadPicker.disabled=picker.disabled=save.disabled=true
+  threadPicker.disabled=enginePicker.disabled=retest.disabled=picker.disabled=save.disabled=true
   noise=.001
   device.disabled=true
   toggle.textContent='Stoppa'
@@ -217,7 +314,8 @@ toggle.onclick=async()=>{
     ctx.createMediaStreamSource(stream).connect(node).connect(ctx.destination)
     $('#intro').hidden=true
     statusLine.textContent=ready?'Lyssnar på svenska':'Läser in KB-Whisper …'
-    if(!worker)load()
+    if(!worker)startEngine()
+    else $('#active-engine').textContent=engineName[document.body.dataset.engine]
   }catch(e){
     if(id===session)stop(e.name==='NotAllowedError'?'Tillåt mikrofonen i webbläsaren.':'Kontrollera mikrofonen och försök igen.')
   }
@@ -233,9 +331,11 @@ window.addEventListener('pagehide',()=>stop())
 document.addEventListener('visibilitychange',()=>{if(document.hidden && active)stop()})
 
 const picker=$('#model'), save=$('#save')
-const cacheName='direkttext-mobile-v7'
+const cacheName='direkttext-mobile-v8'
 let cache, saved=false, saving=false
 function unload(){
+  clearTimeout(gpuTimer)
+  gpuFailure=retryBlocks=null
   worker?.terminate()
   worker=null
   ready=busy=false
@@ -252,15 +352,16 @@ function progress(phase,bytes,total){
   bar.value=Math.min(1,bytes/total)
   $('#amount').textContent=Math.floor(bar.value*100)+' % · '+Math.floor(bytes/1e6)+' av '+Math.round(total/1e6)+' MB'
 }
-const shell=['./vendor/transformers.js','./vendor/ort-wasm-simd-threaded.jsep.mjs',
-  './vendor/ort-wasm-simd-threaded.jsep.wasm','./mic.js','./config.js','./models.js','./worker.js',
+const shell=['./vendor/transformers-4.3.2.js','./vendor/ort-wasm-simd-threaded.asyncify.mjs',
+  './vendor/ort-wasm-simd-threaded.asyncify.wasm','./mic.js','./config.js','./models.js','./worker.js',
   './app.js','./style.css','./icon-192.png','./icon-512.png','./app.webmanifest','./index.html','./']
 async function missing(key){
   const files=[]
   for(const file of [...shell,...modelFiles(key)]){
     if(await cache.match(file))continue
     if(!shell.includes(file) || file.startsWith('./vendor/')){
-      if(await caches.match(file,{cacheName:'direkttext-mobile-v6'}) ||
+      if(await caches.match(file,{cacheName:'direkttext-mobile-v7'}) ||
+         await caches.match(file,{cacheName:'direkttext-mobile-v6'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v5'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v4'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v3'}))continue
@@ -281,7 +382,7 @@ function describe(){
   $('#advice').textContent=advice[picker.value]
   $('#advice').classList.toggle('recommended',picker.value==='tiny')
   const model=models[picker.value]
-  const size=Math.round((model.bytes+22512306)/1e6)
+  const size=Math.round((model.bytes+27502751)/1e6)
   $('#info').textContent=(saved?'Tillgänglig offline. ':'Första gången cirka '+size+' MB. ')+
     (saved || isBundled(picker.value)?'':'Modellen hämtas från Hugging Face.')
   save.textContent=saved?'Tillgänglig offline':'Spara '+model.label+' offline'
@@ -303,16 +404,19 @@ if(lowMemory && sessionStorage.runningModel){
   sessionStorage.removeItem('runningModel')
   picker.value='tiny'
   threadPicker.value=localStorage.threads='1'
+  enginePicker.value=localStorage.engine='wasm'
   statusLine.textContent='Förra sessionen avbröts. Prova Tiny.'
 }
 picker.onchange=()=>{
   unload()
   threadInfo()
   localStorage.model=picker.value
+  describeEngine()
   statusLine.textContent='Redo att starta'
   selection()
 }
 threadInfo()
+describeEngine()
 selection()
 async function offline(){
   await navigator.serviceWorker.register('./sw.js')
