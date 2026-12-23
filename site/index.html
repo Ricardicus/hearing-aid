@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="sv">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#11181c">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob: https://huggingface.co https://*.hf.co">
+<title>Direkttext</title>
+<link rel="manifest" href="app.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+<body>
+<header>
+  <img src="icon-192.png" width="38" height="38" alt="">
+  <strong>Direkttext</strong>
+  <button id="minus" aria-label="Minska texten">A−</button>
+  <button id="plus" aria-label="Förstora texten">A+</button>
+</header>
+<main>
+  <div id="intro">
+    <small>SVENSKA · KB-WHISPER</small>
+    <h1>Se vad som sägs.</h1>
+    <p>Tryck på Starta och tillåt mikrofonen. Ljudet stannar på din enhet.</p>
+    <label>Modell
+      <select id="model">
+        <option value="base">Base · standard</option>
+        <option value="small">Small</option>
+        <option value="medium">Medium</option>
+      </select>
+    </label>
+    <p id="info"></p>
+  </div>
+  <div id="draft" aria-live="polite"></div>
+</main>
+<footer>
+  <div id="loading" hidden>
+    <div id="phase" role="status"></div>
+    <progress aria-label="Inläsning" max="1"></progress>
+    <div id="amount"></div>
+  </div>
+  <div class="row"><span id="status" role="status">Redo att starta</span><meter aria-label="Ljudnivå" value="0" max="1"></meter></div>
+  <button id="toggle">Starta</button>
+  <details>
+    <summary>Mikrofon och offline</summary>
+    <label>Mikrofon <select id="device"><option value="">Systemets val</option></select></label>
+    <label>Förstärkning <output for="gain"></output><input type="range" min="10" max="400" step="10" id="gain"></label>
+    <button id="save">Spara offline</button>
+  </details>
+</footer>
+<script type="module" src="app.js"></script>
+</body></html>

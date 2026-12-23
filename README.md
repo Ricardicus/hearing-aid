@@ -2,7 +2,7 @@
 
 En fristående webbapp för svenska undertexter. Ljud och text behandlas i webbläsaren utan någon server för taligenkänning. Bara den aktuella frasen visas. Den försvinner tre sekunder efter senaste uppdateringen.
 
-## Testa på Mac
+## Testa på Mac lokalt
 
 Dubbelklicka på Start.command och öppna http://127.0.0.1:8787/ i Chrome. Servern är bara tillgänglig på datorn. Avsluta med Ctrl+C.
 

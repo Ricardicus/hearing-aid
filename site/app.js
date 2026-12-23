@@ -1,0 +1,279 @@
+import {models,modelFiles} from './models.js'
+const $ = s=>document.querySelector(s)
+const statusLine=$('#status'), toggle=$('#toggle'), draft=$('#draft')
+const gain=$('#gain'), device=$('#device'), meter=$('meter')
+let size = Number(localStorage.size)||38
+function resize(delta) {
+  size = Math.min(90,Math.max(24,size+delta))
+  draft.style.fontSize = size+'px'
+  localStorage.size = size
+  $('main').scrollTop = $('main').scrollHeight
+}
+$('#minus').onclick=()=>resize(-4)
+$('#plus').onclick=()=>resize(4)
+resize(0)
+gain.value=localStorage.gain||100
+gain.oninput=()=>{
+  localStorage.gain=gain.value
+  $('output').textContent=gain.value+' %'
+}
+gain.oninput()
+async function devices() {
+  const inputs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput' && d.deviceId)
+  const selected=device.value
+  device.replaceChildren(new Option('Systemets val',''))
+  for (const d of inputs) device.add(new Option(d.label||'Mikrofon',d.deviceId))
+  if (inputs.some(d=>d.deviceId===selected)) device.value=selected
+}
+let worker, ready=false, busy=false, session=0, active=false, stream, ctx, node, timer
+let frames=[], silence=0, voiced=0, fresh=0, waiting=null, noise=.001
+function resetPhrase(){
+  frames=[]
+  silence=voiced=fresh=0
+}
+function stop(message='Mikrofon av'){
+  if(!ready && worker)unload()
+  if(!saving)$('#loading').hidden=true
+  active=false
+  picker.disabled=saving
+  save.disabled=saving || !cache || saved
+  session++
+  if(node) node.port.onmessage=null
+  stream?.getTracks().forEach(t=>t.stop())
+  ctx?.close().catch(()=>{})
+  node=ctx=stream=null
+  resetPhrase()
+  waiting=null
+  clearTimeout(timer)
+  draft.textContent=''
+  device.disabled=false
+  toggle.textContent='Starta'
+  toggle.className=''
+  statusLine.textContent=message
+  $('#intro').hidden=false
+}
+function engineError(error){
+  console.error(error)
+  unload()
+  stop('Modellen kunde inte laddas. Kontrollera nätverket eller välj en mindre modell.')
+}
+function load(){
+  worker=new Worker('./worker.js',{type:'module'})
+  const key=picker.value
+  progress('Läser in KB-Whisper '+models[key].label)
+  worker.postMessage({model:key})
+  worker.onerror=engineError
+  worker.onmessage=({data})=>{
+    if(data.error) return engineError(data.error)
+    if(data.bytes!==undefined){
+      const model=models[key]
+      if(data.bytes>=model.bytes)progress('Startar KB-Whisper '+model.label+' …')
+      else progress('Läser in KB-Whisper '+model.label,data.bytes,model.bytes)
+      return
+    }
+    if(data.ready) {
+      $('#loading').hidden=true
+      ready=true
+      if(active && node) statusLine.textContent='Lyssnar på svenska'
+      return
+    }
+    busy=false
+    if(active && data.id===session && data.text) {
+      draft.textContent=data.text
+      resize(0)
+      clearTimeout(timer)
+      timer=setTimeout(()=>draft.textContent='',3000)
+    }
+    if(waiting) send(waiting)
+  }
+}
+// Keep only the newest pending snapshot so slow devices cannot build up a backlog.
+function send(blocks){
+  if(busy){waiting=blocks;return}
+  busy=true
+  waiting=null
+  const pcm=new Float32Array(blocks.length*1600+3200)
+  blocks.forEach((b,i)=>pcm.set(b,i*1600))
+  worker.postMessage({id:session,pcm},[pcm.buffer])
+}
+function capture({data}){
+  if(!active || !ready) return
+  let sum=0
+  const factor=gain.value/100
+  for(let i=0;i<data.length;i++){
+    const x=data[i]=Math.max(-1,Math.min(1,data[i]*factor))
+    sum+=x*x
+  }
+  const rms=Math.sqrt(sum/data.length)
+  meter.value=Math.min(1,rms*10)
+  frames.push(data)
+  // 100 ms frames. Keep 300 ms of lead-in and close on a 600 ms pause.
+  if(rms>Math.max(.005,noise*3)){
+    voiced++
+    silence=0
+  }else{
+    noise=.95*noise+.05*rms
+    silence++
+  }
+  if(!voiced){
+    if(frames.length>3)frames.shift()
+    return
+  }
+  fresh++
+  const final=silence>=6 || frames.length>=75
+  if(voiced>=2 && (final || (fresh>=16 && silence===0))){
+    send(frames.slice())
+    fresh=0
+  }
+  if(final)resetPhrase()
+}
+toggle.onclick=async()=>{
+  if(active) return stop()
+  const id=++session
+  active=true
+  picker.disabled=save.disabled=true
+  noise=.001
+  device.disabled=true
+  toggle.textContent='Stoppa'
+  toggle.className='active'
+  statusLine.textContent='Väntar på mikrofonen …'
+  try{
+    ctx=new AudioContext()
+    await ctx.resume()
+    if(id!==session)return
+    const input=await navigator.mediaDevices.getUserMedia({audio:{
+      channelCount:1,noiseSuppression:true,autoGainControl:false,
+      ...(device.value?{deviceId:{exact:device.value}}:{})
+    }})
+    if(id!==session){input.getTracks().forEach(t=>t.stop());return}
+    stream=input
+    devices().catch(()=>{})
+    stream.getAudioTracks()[0].onended=()=>{if(id===session)stop('Mikrofonen kopplades från.')}
+    await ctx.audioWorklet.addModule('./mic.js')
+    if(id!==session)return
+    node=new AudioWorkletNode(ctx,'microphone')
+    node.port.onmessage=capture
+    node.onprocessorerror=()=>stop('Ljudfel. Försök igen.')
+    ctx.createMediaStreamSource(stream).connect(node).connect(ctx.destination)
+    $('#intro').hidden=true
+    statusLine.textContent=ready?'Lyssnar på svenska':'Läser in KB-Whisper …'
+    if(!worker)load()
+  }catch(e){
+    if(id===session)stop(e.name==='NotAllowedError'?'Tillåt mikrofonen i webbläsaren.':'Kontrollera mikrofonen och försök igen.')
+  }
+}
+if(!isSecureContext || !navigator.mediaDevices){
+  toggle.disabled=true
+  statusLine.textContent='Öppna sidan via HTTPS för att använda mikrofonen.'
+}else{
+  devices().catch(()=>{})
+  navigator.mediaDevices.ondevicechange=()=>devices().catch(()=>{})
+}
+window.addEventListener('pagehide',()=>stop())
+document.addEventListener('visibilitychange',()=>{if(document.hidden && active)stop()})
+
+const picker=$('#model'), save=$('#save')
+const cacheName='direkttext-mobile-v2'
+let cache, saved=false, saving=false
+function unload(){
+  worker?.terminate()
+  worker=null
+  ready=busy=false
+}
+function progress(phase,bytes,total){
+  $('#loading').hidden=false
+  $('#phase').textContent=phase
+  const bar=$('progress')
+  if(!total){
+    bar.removeAttribute('value')
+    $('#amount').textContent=''
+    return
+  }
+  bar.value=Math.min(1,bytes/total)
+  $('#amount').textContent=Math.floor(bar.value*100)+' % · '+Math.floor(bytes/1e6)+' av '+Math.round(total/1e6)+' MB'
+}
+const shell=['./vendor/transformers.js','./vendor/ort-wasm-simd-threaded.jsep.mjs',
+  './vendor/ort-wasm-simd-threaded.jsep.wasm','./mic.js','./models.js','./worker.js',
+  './app.js','./style.css','./icon-192.png','./icon-512.png','./app.webmanifest','./index.html','./']
+async function missing(key){
+  const files=[]
+  for(const file of [...shell,...modelFiles(key)]){
+    if(!await cache.match(file))files.push(file)
+  }
+  return files
+}
+function describe(){
+  const model=models[picker.value]
+  const size=Math.round((model.bytes+22512306)/1e6)
+  $('#info').textContent=(saved?'Tillgänglig offline. ':'Första gången cirka '+size+' MB. ')+
+    (saved || !model.revision?'':'Modellen hämtas från Hugging Face. ')+
+    (picker.value==='medium'?'Kräver mycket minne och kan vara långsam på mobilen.':'')
+  save.textContent=saved?'Tillgänglig offline':'Spara '+model.label+' offline'
+  save.disabled=!cache || active || saved || saving
+}
+async function selection(){
+  const key=picker.value
+  saved=false
+  describe()
+  if(!cache)return
+  save.disabled=true
+  const files=await missing(key)
+  if(key!==picker.value)return
+  saved=!files.length
+  describe()
+}
+picker.value=Object.hasOwn(models,localStorage.model)?localStorage.model:'base'
+picker.onchange=()=>{
+  unload()
+  localStorage.model=picker.value
+  statusLine.textContent='Redo att starta'
+  selection()
+}
+selection()
+async function offline(){
+  await navigator.serviceWorker.register('./sw.js')
+  await navigator.serviceWorker.ready
+  cache=await caches.open(cacheName)
+  await selection()
+}
+offline().catch(()=>{save.textContent='Offlineläge saknas'})
+save.onclick=async()=>{
+  saving=true
+  picker.disabled=toggle.disabled=save.disabled=true
+  const key=picker.value
+  const title='Sparar KB-Whisper '+models[key].label
+  progress(title)
+  try{
+    const files=await missing(key)
+    for(const [index,file] of files.entries()){
+      const phase=title+' · fil '+(index+1)+' av '+files.length
+      progress(phase)
+      const response=await fetch(file,{cache:'no-store'})
+      if(!response.ok)throw Error(file)
+      const total=Number(response.headers.get('Content-Length'))
+      const reader=response.body.getReader()
+      const chunks=[]
+      let bytes=0
+      while(true){
+        const {value,done}=await reader.read()
+        if(done)break
+        chunks.push(value)
+        bytes+=value.byteLength
+        progress(phase,bytes,total)
+      }
+      const body=new Blob(chunks,{type:response.headers.get('Content-Type')||'application/octet-stream'})
+      await cache.put(file,new Response(body,{headers:{'Content-Length':String(bytes)}}))
+    }
+    saved=true
+    describe()
+  }catch(e){
+    console.warn(e)
+    save.textContent='Kontrollera lagring och nätverk. Försök igen.'
+  }finally{
+    saving=false
+    picker.disabled=false
+    toggle.disabled=!isSecureContext || !navigator.mediaDevices
+    save.disabled=saved
+    $('#loading').hidden=true
+  }
+}
