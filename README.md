@@ -2,6 +2,16 @@
 
 En fristående webbapp för svenska undertexter. Ljud och text behandlas i webbläsaren utan någon server för taligenkänning. Bara den aktuella frasen visas. Den försvinner tre sekunder efter senaste uppdateringen.
 
+## GitHub Pages
+
+Vid push till main kör GitHub Actions `npm run build:pages` och publicerar `pages-dist/`. Bygget hämtar och verifierar Tiny, Base och Small med SHA-256. Webbplatsen är cirka 744 MB. Telefonen hämtar bara den valda modellen. Medium hämtas från Hugging Face eftersom alla fyra modellerna tillsammans överskrider gränsen på 1 GB för GitHub Pages.
+
+Modellfilerna ingår i publiceringen. I Git finns versionsnummer och kontrollsummor för att kunna återskapa samma filer. För lokal kontroll av hela publiceringen behövs ungefär 1 GB ledigt utrymme. Kör `npm run build:pages` och sedan `python3 -m http.server 8790 --bind 127.0.0.1 --directory pages-dist`.
+
+## iPhone och iPad
+
+Prova Tiny om sidan laddas om under textning. För att minska minnesbehovet använder appen en tråd, släpper modellen när du stoppar och sparar stora filer i delar på cirka 4 MB vid offlinelagring. Om en avbruten session upptäcks vid omladdning väljs Tiny tillfälligt. Du kan fortfarande välja en annan modell. Ladda om sidan efter en uppdatering och spara modellen offline igen.
+
 ## Testa på Mac lokalt
 
 Dubbelklicka på Start.command och öppna http://127.0.0.1:8787/ i Chrome. Servern är bara tillgänglig på datorn. Avsluta med Ctrl+C.
@@ -33,7 +43,7 @@ Vid start visar stapeln hur mycket av den valda modellen som lästs in. Därefte
 
 Välj Tiny för lägre fördröjning. Base är standard och kan ge bättre träffsäkerhet. De första orden visas medan modellen arbetar och kan korrigeras i nästa uppdatering.
 
-Öppna sidan igen efter första besöket. Appens service worker aktiverar då isolering så att WebAssembly kan använda upp till fyra trådar. Webbläsare utan stöd använder en tråd. För att få flertrådskörning redan vid första besöket kan värden skicka HTTP-rubrikerna `Cross-Origin-Opener-Policy: same-origin` och `Cross-Origin-Embedder-Policy: require-corp` för sidan och arbetsskripten.
+Öppna sidan igen efter första besöket. Appens service worker aktiverar då isolering så att WebAssembly kan använda upp till fyra trådar. På iPhone, iPad och i webbläsare utan stöd används en tråd. För att få flertrådskörning redan vid första besöket kan värden skicka HTTP-rubrikerna `Cross-Origin-Opener-Policy: same-origin` och `Cross-Origin-Embedder-Policy: require-corp` för sidan och arbetsskripten.
 
 ## Teknik och begränsningar
 

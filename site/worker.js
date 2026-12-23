@@ -1,18 +1,19 @@
 import {env,pipeline,TextStreamer} from './vendor/transformers.js'
 
-import {models} from './models.js'
+import {models,isBundled} from './models.js'
 env.localModelPath = new URL('./models/', location.href).href
 env.useBrowserCache = false
 const wasm = env.backends.onnx.wasm
 wasm.wasmPaths = new URL('./vendor/', location.href).href
-wasm.numThreads = self.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined'
-  ? Math.min(4,Math.max(1,(navigator.hardwareConcurrency || 2)-1)) : 1
+
 wasm.proxy = false
 
-async function initialize(key) {
+async function initialize({model:key,lowMemory}) {
+  wasm.numThreads = !lowMemory && self.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined'
+    ? Math.min(4,Math.max(1,(navigator.hardwareConcurrency || 2)-1)) : 1
   const model=models[key]
-  env.allowLocalModels=!model.revision
-  env.allowRemoteModels=!!model.revision
+  env.allowLocalModels=isBundled(key)
+  env.allowRemoteModels=!isBundled(key)
   const loaded=new Map()
   let previous=-1
   function progress_callback(event){
@@ -44,4 +45,4 @@ async function initialize(key) {
   }
   postMessage({ready:true,threads:wasm.numThreads})
 }
-self.onmessage=({data})=>initialize(data.model).catch(error=>postMessage({error:String(error)}))
+self.onmessage=({data})=>initialize(data).catch(error=>postMessage({error:String(error)}))

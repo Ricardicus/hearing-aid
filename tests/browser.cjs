@@ -25,6 +25,10 @@ async function run(){
  const {targetId}=await call('Target.createTarget',{url:'http://127.0.0.1:'+port+'/'})
  sessionId=(await call('Target.attachToTarget',{targetId,flatten:true})).sessionId
  await call('Runtime.enable')
+ if(process.env.IOS){
+   await call('Emulation.setUserAgentOverride',{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'})
+   await call('Page.reload')
+ }
  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true})
  await sleep(900)
  const evaluate=async expression=>(await call('Runtime.evaluate',{expression,userGesture:true,returnByValue:true})).result.value

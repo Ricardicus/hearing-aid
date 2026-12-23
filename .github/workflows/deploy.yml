@@ -26,10 +26,10 @@ jobs:
         with:
           node-version: 22
       - uses: actions/configure-pages@v5
-      - run: npm run build
+      - run: npm run build:pages
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: dist
+          path: pages-dist
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4

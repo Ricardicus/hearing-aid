@@ -1,4 +1,6 @@
-import {models,modelFiles} from './models.js'
+import {models,modelFiles,isBundled} from './models.js'
+const lowMemory=/iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1)
 const $ = s=>document.querySelector(s)
 const statusLine=$('#status'), toggle=$('#toggle'), draft=$('#draft')
 const gain=$('#gain'), device=$('#device'), meter=$('meter')
@@ -32,7 +34,8 @@ function resetPhrase(){
   silence=voiced=fresh=0
 }
 function stop(message='Mikrofon av'){
-  if(!ready && worker)unload()
+  if(lowMemory && active)sessionStorage.removeItem('runningModel')
+  if(worker && (!ready || lowMemory))unload()
   if(!saving)$('#loading').hidden=true
   active=false
   picker.disabled=saving
@@ -63,7 +66,8 @@ function load(){
   worker=new Worker('./worker.js',{type:'module'})
   const key=picker.value
   progress('Läser in KB-Whisper '+models[key].label)
-  worker.postMessage({model:key})
+  if(lowMemory)sessionStorage.runningModel=key
+  worker.postMessage({model:key,lowMemory})
   worker.onerror=engineError
   worker.onmessage=({data})=>{
     if(data.error) return engineError(data.error)
@@ -191,7 +195,7 @@ window.addEventListener('pagehide',()=>stop())
 document.addEventListener('visibilitychange',()=>{if(document.hidden && active)stop()})
 
 const picker=$('#model'), save=$('#save')
-const cacheName='direkttext-mobile-v4'
+const cacheName='direkttext-mobile-v5'
 let cache, saved=false, saving=false
 function unload(){
   worker?.terminate()
@@ -218,7 +222,8 @@ async function missing(key){
   for(const file of [...shell,...modelFiles(key)]){
     if(await cache.match(file))continue
     if(!shell.includes(file) || file.startsWith('./vendor/')){
-      if(await caches.match(file,{cacheName:'direkttext-mobile-v3'}))continue
+      if(await caches.match(file,{cacheName:'direkttext-mobile-v4'}) ||
+         await caches.match(file,{cacheName:'direkttext-mobile-v3'}))continue
     }
     files.push(file)
   }
@@ -228,7 +233,8 @@ function describe(){
   const model=models[picker.value]
   const size=Math.round((model.bytes+22512306)/1e6)
   $('#info').textContent=(saved?'Tillgänglig offline. ':'Första gången cirka '+size+' MB. ')+
-    (saved || !model.revision?'':'Modellen hämtas från Hugging Face. ')+
+    (saved || isBundled(picker.value)?'':'Modellen hämtas från Hugging Face. ')+
+    (lowMemory && picker.value!=='tiny'?'Välj Tiny om sidan stängs eller laddas om. ':'')+
     (picker.value==='medium'?'Kräver mycket minne och kan vara långsam på mobilen.':'')
   save.textContent=saved?'Tillgänglig offline':'Spara '+model.label+' offline'
   save.disabled=!cache || active || saved || saving
@@ -245,6 +251,11 @@ async function selection(){
   describe()
 }
 picker.value=Object.hasOwn(models,localStorage.model)?localStorage.model:'base'
+if(lowMemory && sessionStorage.runningModel){
+  sessionStorage.removeItem('runningModel')
+  picker.value='tiny'
+  statusLine.textContent='Förra sessionen avbröts. Prova Tiny.'
+}
 picker.onchange=()=>{
   unload()
   localStorage.model=picker.value
@@ -260,6 +271,7 @@ async function offline(){
 }
 offline().catch(()=>{save.textContent='Offlineläge saknas'})
 save.onclick=async()=>{
+  if(lowMemory)unload()
   saving=true
   picker.disabled=toggle.disabled=save.disabled=true
   const key=picker.value
@@ -274,17 +286,33 @@ save.onclick=async()=>{
       if(!response.ok)throw Error(file)
       const total=Number(response.headers.get('Content-Length'))
       const reader=response.body.getReader()
+      const type=response.headers.get('Content-Type')||'application/octet-stream'
+      let bytes=0, parts=0, pending=0
       const chunks=[]
-      let bytes=0
+      // Bound the amount retained while caching large WASM and ONNX files.
+      async function flush(){
+        const body=new Blob(chunks,{type})
+        await cache.put(file+'?part='+parts,new Response(body))
+        parts++
+        pending=chunks.length=0
+      }
       while(true){
         const {value,done}=await reader.read()
         if(done)break
         chunks.push(value)
         bytes+=value.byteLength
+        pending+=value.byteLength
         progress(phase,bytes,total)
+        if(pending>=4*1024*1024)await flush()
       }
-      const body=new Blob(chunks,{type:response.headers.get('Content-Type')||'application/octet-stream'})
-      await cache.put(file,new Response(body,{headers:{'Content-Length':String(bytes)}}))
+      if(parts && pending)await flush()
+      // Only mark the file complete after the last part has been written.
+      const headers={'Content-Type':type}
+      if(parts){
+        headers['X-Caption-Parts']=String(parts)
+        headers['X-Caption-Bytes']=String(bytes)
+      }
+      await cache.put(file,new Response(parts?null:new Blob(chunks,{type}),{headers}))
     }
     saved=true
     describe()

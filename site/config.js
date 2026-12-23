@@ -1,1 +1,1 @@
-export const remoteBase = false
+export const bundled = ['base']
