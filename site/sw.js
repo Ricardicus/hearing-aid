@@ -1,5 +1,5 @@
-const version='direkttext-mobile-v11'
-const previousVersions=[10,9,8,7,6,5,4,3,1].map(n=>'direkttext-mobile-v'+n)
+const version='direkttext-mobile-v12'
+const previousVersions=[11,10,9,8,7,6,5,4,3,1].map(n=>'direkttext-mobile-v'+n)
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   // Upgrade saved installations as a unit. Keep the old worker if the
   // connection drops, and reuse the large model and runtime files in place.

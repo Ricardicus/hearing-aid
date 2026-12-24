@@ -7,6 +7,10 @@ const pages=process.argv.includes('--pages')
 const output=pages?'pages-dist':'dist'
 const bundled=pages?['tiny','base','small','baseq4','baseq4f16']:[]
 await mkdir(output,{recursive:true})
+await mkdir(output+'/cpp',{recursive:true})
+for(const name of ['whisper.js','whisper.wasm','LICENSE.txt']){
+  await copyFile('site/cpp/'+name,output+'/cpp/'+name)
+}
 for(const entry of await readdir('site',{withFileTypes:true})){
   if(entry.isFile() && /\.(js|css|html|png|webmanifest)$/.test(entry.name)){
     await copyFile('site/'+entry.name,output+'/'+entry.name)

@@ -62,7 +62,17 @@ async function run(){
    await call('Page.reload')
    await sleep(900)
  }
+ if(process.env.ENGINE){
+   const engine=JSON.stringify(process.env.ENGINE)
+   await evaluate(`const engine=document.querySelector('#engine');engine.value=${engine};engine.onchange()`)
+   if(await evaluate('engine.value')!==process.env.ENGINE)throw Error('Incorrect engine')
+   if(process.env.ENGINE==='cpp'){
+     if(!await evaluate("document.querySelector('#thread-setting').hidden && document.querySelector('#info').textContent.includes('Q5')"))throw Error('Missing whisper.cpp controls')
+     if(!await evaluate("document.querySelector('#model option[value=baseq4]').disabled"))throw Error('Incompatible ONNX model enabled')
+   }
+ }
  if(!process.env.ONLINE){
+ for(let i=0;i<100 && await evaluate('document.querySelector("#save").disabled');i++)await sleep(100)
  await evaluate('document.querySelector("#save").click()')
  for(let i=0;i<180;i++){
    await sleep(500)
@@ -78,11 +88,7 @@ async function run(){
  await sleep(1200)
  console.log(await evaluate('document.body.innerText'))
  
- if(process.env.ENGINE){
-   const engine=JSON.stringify(process.env.ENGINE)
-   await evaluate(`const engine=document.querySelector('#engine');engine.value=${engine};engine.onchange()`)
-   if(await evaluate('engine.value')!==process.env.ENGINE)throw Error('Incorrect engine')
- }
+ if(process.env.ENGINE==='cpp' && !await evaluate("document.querySelector('#engine').value==='cpp'"))throw Error('Lost whisper.cpp setting')
  if(process.env.THREADS)await evaluate(`const control=document.querySelector('#threads');control.value='${Number(process.env.THREADS)}';control.onchange()`)
  await evaluate(`window.decodes=[]
  new MutationObserver(()=>decodes.push(Number(document.body.dataset.inference))).observe(document.body,{attributes:true,attributeFilter:['data-inference']})`)
@@ -162,8 +168,13 @@ async function run(){
      // Switch while Whisper is revising the first phrase.
      await sleep(3000)
      if(count===1)await choose('retention','2')
-     await sleep(5500)
-     const text=await lines()
+     await sleep(4000)
+     let text
+     for(let i=0;i<60;i++){
+       await sleep(250)
+       text=await lines()
+       if(text.length===count && text.every(line=>line.includes('Stockholm')))break
+     }
      console.log('Retained',text)
      if(text.length!==count || text.some(line=>!line.includes('Stockholm')))throw Error('Incorrect phrase history')
    }
@@ -171,7 +182,7 @@ async function run(){
    if((await lines()).length!==1)throw Error('Limit not applied')
    await choose('pause','2')
    await choose('retention','silence')
-   await sleep(500)
+   await sleep(3000)
    if((await lines()).length)throw Error('Silence did not clear captions')
    await choose('retention','all')
    await evaluate('window.playClip()')

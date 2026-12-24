@@ -19,7 +19,7 @@ Om **Textvisning** saknas i en tidigare sparad app, öppna den med internetanslu
 
 Vid push till main kör GitHub Actions `npm run build:pages` och publicerar `pages-dist/`. Bygget hämtar och verifierar Tiny, Base, Base Q4, Base Q4F16 och Small med SHA-256. Webbplatsen är cirka 974 MB. Telefonen hämtar bara den valda modellen. Medium hämtas från Hugging Face eftersom alla modellerna tillsammans överskrider gränsen på 1 GB för GitHub Pages.
 
-Modellfilerna ingår i publiceringen. I Git finns versionsnummer och kontrollsummor för att kunna återskapa samma filer. För lokal kontroll av hela publiceringen behövs ungefär 1 GB ledigt utrymme. Kör `npm run build:pages` och sedan `python3 -m http.server 8790 --bind 127.0.0.1 --directory pages-dist`.
+ONNX-filerna för de fem modellerna ingår i publiceringen. Motorn whisper.cpp ingår också. Dess Q5-modeller hämtas separat från KBLab för att hålla publiceringen under 1 GB. För lokal kontroll av hela publiceringen behövs ungefär 1 GB ledigt utrymme. Kör `npm run build:pages` och sedan `python3 -m http.server 8790 --bind 127.0.0.1 --directory pages-dist`.
 
 ## iPhone och iPad
 
@@ -41,7 +41,7 @@ Dubbelklicka på Start.command och öppna http://127.0.0.1:8787/ i Chrome. Serve
 
 Tiny är förvald på iPhone och iPad. Base är förvald på övriga enheter. Tryck på **Stoppa** för att byta modell. Webbläsaren kommer ihåg ditt val. Modellen hämtas först när du startar eller väljer att spara den offline.
 
-| KB-Whisper | Modellfiler | Första hämtning inklusive programmet |
+| KB-Whisper med ONNX | Modellfiler | Första hämtning inklusive programmet |
 |---|---:|---:|
 | Tiny | 124 MB | 151 MB |
 | Base | 186 MB | 214 MB |
@@ -59,16 +59,32 @@ Vid start visar stapeln hur mycket av den valda modellen som lästs in. Därefte
 Stoppa textningen och öppna **Mikrofon, prestanda och offline → Talmotor**. Under textning ser du den aktiva motorn bredvid mikrofonstatusen.
 
 - **Auto** jämför WebGPU och CPU när webbläsaren erbjuder WebGPU. En motor i taget kör ett syntetiskt testljud. Efter uppvärmning används medeltiden för två körningar per motor. Appen väljer den snabbaste och sparar resultatet för modellen, webbläsaren och antalet CPU-trådar. Tryck på **Testa igen vid nästa start** för att göra om mätningen.
+- **whisper.cpp · Q5** använder en CPU-tråd och WebAssembly SIMD. Välj detta läge manuellt för att prova mindre modellfiler. Auto jämför bara ONNX-lägena.
 - **WebGPU** är experimentellt. Vid fel eller om stöd saknas går appen över till CPU. Övergången kan pausa textningen medan modellen laddas om.
 - **CPU** hoppar över GPU-testet. Prova detta läge med Tiny om telefonen blir varm eller sidan laddas om.
 
 Första jämförelsen kan ta tid och modellen kan behöva hämtas flera gånger. Spara gärna modellen offline på wifi först. Vänta tills **Lyssnar på svenska** visas innan du börjar prata. Mätningen avser beräkningstid för testljudet. Den säger inget om textens riktighet eller hela fördröjningen.
 
+### Prova whisper.cpp på mobilen
+
+1. Stoppa textningen och välj **Tiny** under **Modell**.
+2. Öppna **Mikrofon, prestanda och offline → Talmotor** och välj **whisper.cpp · Q5**. Appen kommer ihåg valet.
+3. Tryck på **Spara Tiny Q5 offline** på wifi. Vänta på **Tillgänglig offline**. En tidigare sparad ONNX-modell kräver andra filer.
+4. Tryck på **Starta**. När mikrofonen är igång visas **whisper.cpp** bredvid statusen. Du kan byta tillbaka till **Auto** efter **Stoppa**.
+
+Tiny kräver cirka 31 MB inklusive motorn. Q5-modellfilerna är cirka 30 MB för Tiny, 55 MB för Base, 175 MB för Small och 539 MB för Medium. De två största är främst avsedda för datorer. Base Q4 och Q4F16 är ONNX-varianter. Om någon av dem är vald vid bytet används Base Q5.
+
+Ljudet stannar i webbläsaren. Motorn läser modellfilen direkt till WebAssembly-minnet, kontrollerar SHA-256 och släpper arbetsminnet när du stoppar. Hastigheten och minnesbehovet varierar mellan enheter. Prova Tiny om större modeller inte fungerar.
+
+### Bygg om whisper.cpp vid behov
+
+De färdigbyggda filerna i `site/cpp/` ingår i webbappen och kopieras av båda byggkommandona. Källkoden till kopplingen finns i `cpp/caption.cpp`. Med Emscripten 4.0.15 aktiverat, CMake, Git och Python 3 kan du köra `python3 cpp/build.py` från `mobile/`. Skriptet hämtar [whisper.cpp v1.7.6](https://github.com/ggml-org/whisper.cpp/tree/v1.7.6) och bygger den låsta revisionen. Med en lokal klon kan du köra `python3 cpp/build.py ../.whisper`. MIT-licensen följer med i `site/cpp/LICENSE.txt`.
+
 ## Snabbare textning
 
 Välj Tiny för lägre fördröjning. Base Q4F16 är ett alternativ att prova på mobilen. Det hade lägre minnesförbrukning än Base Q8 i Chrome på Mac med iPhone-inställningarna. Base Q4 gav ingen tydlig minnesvinst. Safari kan ge andra resultat. De första orden visas medan modellen arbetar och kan korrigeras i nästa uppdatering.
 
-Öppna sidan igen efter första besöket. Appens service worker aktiverar då isolering så att WebAssembly kan använda upp till fyra trådar. Webbläsare utan stöd använder en tråd. För att få flertrådskörning redan vid första besöket kan värden skicka HTTP-rubrikerna `Cross-Origin-Opener-Policy: same-origin` och `Cross-Origin-Embedder-Policy: require-corp` för sidan och arbetsskripten.
+Öppna sidan igen efter första besöket. Appens service worker aktiverar då isolering så att ONNX kan använda upp till fyra trådar. Webbläsare utan stöd använder en tråd. För att få flertrådskörning redan vid första besöket kan värden skicka HTTP-rubrikerna `Cross-Origin-Opener-Policy: same-origin` och `Cross-Origin-Embedder-Policy: require-corp` för sidan och arbetsskripten.
 
 Under **Mikrofon, prestanda och offline → CPU-trådar** kan du välja Automatiskt, 1, 2 eller 4 när mikrofonen är av. Automatiskt väljer upp till två trådar för Tiny på iPhone och iPad och en för övriga modeller på dessa enheter. På andra enheter används upp till fyra trådar. Webbläsarens stöd och antalet tillgängliga processorkärnor begränsar valet.
 
@@ -126,6 +142,8 @@ Kör följande i Chrome på en Mac med WebGPU och testklippet ovan. Varje test f
 
 ```sh
 IOS=1 MODEL=tiny ENGINE=auto CHECK_AUTO=1 node tests/browser.cjs
+IOS=1 MODEL=tiny ENGINE=cpp EXPECT_FINAL=cpp MEMORY=1 node tests/browser.cjs
+IOS=1 MODEL=tiny ENGINE=cpp RETENTION=1 node tests/browser.cjs
 IOS=1 ENGINE=webgpu EXPECT_FINAL=webgpu node tests/browser.cjs
 ONLINE=1 REVISIT=1 ENGINE=webgpu EXPECT_ENGINE=webgpu FAIL_GPU=1 EXPECT_FINAL=wasm node tests/browser.cjs
 ```

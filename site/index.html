@@ -84,13 +84,14 @@
     <label>Talmotor
       <select id="engine" aria-describedby="engine-info">
         <option value="auto">Auto</option>
+        <option value="cpp">whisper.cpp · Q5</option>
         <option value="webgpu">WebGPU · test</option>
-        <option value="wasm">CPU</option>
+        <option value="wasm">CPU · ONNX</option>
       </select>
     </label>
     <p id="engine-info" role="status"></p>
     <button id="retest" hidden>Testa igen vid nästa start</button>
-    <label>CPU-trådar
+    <label id="thread-setting">CPU-trådar
       <select id="threads" aria-describedby="performance">
         <option value="0">Automatiskt</option>
         <option value="1">1 · skonsamt</option>

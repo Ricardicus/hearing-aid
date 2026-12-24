@@ -1,4 +1,4 @@
-import {models,modelFiles,isBundled} from './models.js'
+import {models,ggml,modelFiles,isBundled} from './models.js'
 const lowMemory=/iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1)
 const $ = s=>document.querySelector(s)
@@ -6,11 +6,12 @@ const statusLine=$('#status'), toggle=$('#toggle'), draft=$('#draft')
 const main=$('main'), previous=$('#previous'), clearButton=$('#clear')
 const retention=$('#retention'), pause=$('#pause')
 const gain=$('#gain'), device=$('#device'), meter=$('meter')
-const threadPicker=$('#threads')
+const threadPicker=$('#threads'), enginePicker=$('#engine')
+const usesCpp=()=>enginePicker.value==='cpp'
 const parallel=window.crossOriginIsolated && typeof SharedArrayBuffer!=='undefined'
 threadPicker.value=['1','2','4'].includes(localStorage.threads)?localStorage.threads:'0'
 function requestedThreads(){
-  if(!parallel)return 1
+  if(usesCpp() || !parallel)return 1
   const cores=navigator.hardwareConcurrency || 2
   const auto=lowMemory ? (picker.value==='tiny'?2:1) : Math.max(1,cores-1)
   return Math.min(4,cores,Number(threadPicker.value)||auto)
@@ -18,7 +19,7 @@ function requestedThreads(){
 function threadInfo(count=requestedThreads(),elapsed){
   const label=count===1?'1 tråd':count+' trådar'
   $('#performance').textContent=label+(elapsed!=null?' · '+elapsed+' ms för senaste textningen.':'.')+
-    (!parallel?' Öppna sidan igen för att aktivera fler trådar om webbläsaren stöder det.':
+    (usesCpp()?'':!parallel?' Öppna sidan igen för att aktivera fler trådar om webbläsaren stöder det.':
     count>1?' Välj 1 om enheten blir varm eller sidan laddas om.':'')
 }
 threadPicker.onchange=()=>{
@@ -108,7 +109,7 @@ for(const select of [retention,pause]){
 applyRetention()
 function stop(message='Mikrofon av'){
   if(lowMemory && active)sessionStorage.removeItem('runningModel')
-  if(worker && (!ready || lowMemory || gpuFailure))unload()
+  if(worker && (!ready || lowMemory || gpuFailure || usesCpp()))unload()
   if(!saving)$('#loading').hidden=true
   active=false
   threadPicker.disabled=enginePicker.disabled=retest.disabled=false
@@ -138,9 +139,9 @@ function engineError(error){
   unload()
   stop('Modellen kunde inte laddas. Kontrollera nätverket eller välj en mindre modell.')
 }
-const enginePicker=$('#engine'), engineInfo=$('#engine-info'), retest=$('#retest')
-enginePicker.value=['webgpu','wasm'].includes(localStorage.engine)?localStorage.engine:'auto'
-const engineName={webgpu:'WebGPU',wasm:'CPU'}
+const engineInfo=$('#engine-info'), retest=$('#retest')
+enginePicker.value=['webgpu','wasm','cpp'].includes(localStorage.engine)?localStorage.engine:'auto'
+const engineName={webgpu:'WebGPU',wasm:'CPU',cpp:'whisper.cpp'}
 let gpuTimer, retryBlocks, gpuFailure
 function scoreKey(){
   return 'engine-v1:'+picker.value+':'+requestedThreads()+':'+navigator.userAgent
@@ -149,6 +150,12 @@ function getScore(){
   try{return JSON.parse(localStorage.getItem(scoreKey()))}catch{return null}
 }
 function describeEngine(){
+  $('#thread-setting').hidden=usesCpp()
+  if(usesCpp()){
+    retest.hidden=true
+    engineInfo.textContent='KB-Whisper Q5 körs på CPU med WebAssembly. Prova Tiny på mobilen.'
+    return
+  }
   const score=getScore()
   const auto=enginePicker.value==='auto'
   retest.hidden=!auto || !score
@@ -164,7 +171,10 @@ function describeEngine(){
 enginePicker.onchange=()=>{
   unload()
   localStorage.engine=enginePicker.value
+  configureModels()
+  threadInfo()
   describeEngine()
+  selection()
 }
 retest.onclick=()=>{
   localStorage.removeItem(scoreKey())
@@ -172,11 +182,12 @@ retest.onclick=()=>{
   describeEngine()
 }
 function startEngine(){
+  if(lowMemory)sessionStorage.runningModel=picker.value
+  if(usesCpp())return load('cpp',1)
   const auto=enginePicker.value==='auto'
   const score=auto && getScore()
   const choice=auto?(score?.winner||'webgpu'):enginePicker.value
   const device=choice==='webgpu' && navigator.gpu?'webgpu':'wasm'
-  if(lowMemory)sessionStorage.runningModel=picker.value
   if(device!==choice)engineInfo.textContent='WebGPU saknas. Textning med CPU.'
   load(device,requestedThreads(),auto && !score && device==='webgpu')
 }
@@ -184,7 +195,7 @@ function load(device,threads,measure=false,gpuScore=null){
   const key=picker.value
   const gpu=device==='webgpu'
   const label=engineName[device]
-  const current=new Worker('./worker.js',{type:'module'})
+  const current=new Worker(device==='cpp'?'./cpp-worker.js':'./worker.js',{type:'module'})
   worker=current
   progress('Läser in KB-Whisper '+models[key].label+' · '+label)
   function failed(error){
@@ -224,13 +235,14 @@ function load(device,threads,measure=false,gpuScore=null){
     }
     if(data.bytes!==undefined){
       const model=models[key]
-      if(data.bytes>=model.bytes){
+      const total=device==='cpp'?ggml[key].bytes:model.bytes
+      if(data.bytes>=total){
         progress('Startar KB-Whisper '+model.label+' · '+label)
         if(gpu){
           clearTimeout(gpuTimer)
           gpuTimer=setTimeout(()=>failed(Error('WebGPU timeout')),60000)
         }
-      }else progress('Läser in KB-Whisper '+model.label+' · '+label,data.bytes,model.bytes)
+      }else progress('Läser in KB-Whisper '+model.label+' · '+label,data.bytes,total)
       return
     }
     if(data.ready) {
@@ -377,7 +389,7 @@ window.addEventListener('pagehide',()=>{stop();clearText()})
 document.addEventListener('visibilitychange',()=>{if(document.hidden && active)stop()})
 
 const picker=$('#model'), save=$('#save')
-const cacheName='direkttext-mobile-v11'
+const cacheName='direkttext-mobile-v12'
 let cache, saved=false, saving=false
 function unload(){
   clearTimeout(gpuTimer)
@@ -398,15 +410,19 @@ function progress(phase,bytes,total){
   bar.value=Math.min(1,bytes/total)
   $('#amount').textContent=Math.floor(bar.value*100)+' % · '+Math.floor(bytes/1e6)+' av '+Math.round(total/1e6)+' MB'
 }
-const shell=['./vendor/transformers-4.3.2.js','./vendor/ort-wasm-simd-threaded.asyncify.mjs',
-  './vendor/ort-wasm-simd-threaded.asyncify.wasm','./mic.js','./config.js','./models.js','./worker.js',
+const onnxFiles=['./vendor/transformers-4.3.2.js','./vendor/ort-wasm-simd-threaded.asyncify.mjs',
+  './vendor/ort-wasm-simd-threaded.asyncify.wasm','./worker.js']
+const cppFiles=['./cpp-worker.js','./cpp/whisper.js','./cpp/whisper.wasm']
+const sharedFiles=['./mic.js','./config.js','./models.js',
   './app.js','./style.css','./icon-192.png','./icon-512.png','./app.webmanifest','./index.html','./']
-async function missing(key){
+async function missing(key,cpp){
+  const shell=[...sharedFiles,...(cpp?cppFiles:onnxFiles)]
   const files=[]
-  for(const file of [...shell,...modelFiles(key)]){
+  for(const file of [...shell,...modelFiles(key,cpp)]){
     if(await cache.match(file))continue
     if(!shell.includes(file) || file.startsWith('./vendor/')){
-      if(await caches.match(file,{cacheName:'direkttext-mobile-v10'}) ||
+      if(await caches.match(file,{cacheName:'direkttext-mobile-v11'}) ||
+         await caches.match(file,{cacheName:'direkttext-mobile-v10'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v9'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v8'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v7'}) ||
@@ -419,6 +435,12 @@ async function missing(key){
   }
   return files
 }
+function configureModels(){
+  // Base Q4 and Q4F16 are ONNX formats. Keep the same model family in Q5.
+  if(usesCpp() && !ggml[picker.value])picker.value=models[picker.value].family
+  for(const option of picker.options)option.disabled=usesCpp() && !ggml[option.value]
+  if(!usesCpp() && models[localStorage.model]?.family===picker.value)picker.value=localStorage.model
+}
 const advice={
   tiny:'★ Rekommenderas på mobilen. Snabbast i vårt test.',
   baseq4f16:'Mobiltest · Minsta nedladdningen. Prova Tiny om sidan laddas om.',
@@ -428,23 +450,25 @@ const advice={
   medium:'För en kraftfull dator. Kan bli mycket långsam på mobilen.'
 }
 function describe(){
-  $('#advice').textContent=advice[picker.value]
+  $('#advice').textContent=usesCpp() && picker.value==='tiny'?'★ Rekommenderas på mobilen. Minst modellfil.':advice[picker.value]
   $('#advice').classList.toggle('recommended',picker.value==='tiny')
   const model=models[picker.value]
-  const size=Math.round((model.bytes+27502751)/1e6)
-  $('#info').textContent=(saved?'Tillgänglig offline. ':'Första gången cirka '+size+' MB. ')+
-    (saved || isBundled(picker.value)?'':'Modellen hämtas från Hugging Face.')
-  save.textContent=saved?'Tillgänglig offline':'Spara '+model.label+' offline'
+  const cpp=usesCpp()
+  const size=Math.round((cpp?ggml[picker.value].bytes+900000:model.bytes+27502751)/1e6)
+  $('#info').textContent=(cpp?'whisper.cpp · Q5 · ':'')+(saved?'Tillgänglig offline. ':'Första gången cirka '+size+' MB. ')+
+    (saved || (!cpp && isBundled(picker.value))?'':'Modellen hämtas från Hugging Face.')
+  save.textContent=saved?'Tillgänglig offline':'Spara '+model.label+(cpp?' Q5':'')+' offline'
   save.disabled=!cache || active || saved || saving
 }
 async function selection(){
   const key=picker.value
+  const cpp=usesCpp()
   saved=false
   describe()
   if(!cache)return
   save.disabled=true
-  const files=await missing(key)
-  if(key!==picker.value)return
+  const files=await missing(key,cpp)
+  if(key!==picker.value || cpp!==usesCpp())return
   saved=!files.length
   describe()
 }
@@ -464,6 +488,7 @@ picker.onchange=()=>{
   statusLine.textContent='Redo att starta'
   selection()
 }
+configureModels()
 threadInfo()
 describeEngine()
 selection()
@@ -477,12 +502,12 @@ offline().catch(()=>{save.textContent='Offlineläge saknas'})
 save.onclick=async()=>{
   if(lowMemory)unload()
   saving=true
-  picker.disabled=toggle.disabled=save.disabled=true
+  enginePicker.disabled=picker.disabled=toggle.disabled=save.disabled=true
   const key=picker.value
   const title='Sparar KB-Whisper '+models[key].label
   progress(title)
   try{
-    const files=await missing(key)
+    const files=await missing(key,usesCpp())
     for(const [index,file] of files.entries()){
       const phase=title+' · fil '+(index+1)+' av '+files.length
       progress(phase)
@@ -509,6 +534,7 @@ save.onclick=async()=>{
         progress(phase,bytes,total)
         if(pending>=4*1024*1024)await flush()
       }
+      if(usesCpp() && file===modelFiles(key,true)[0] && bytes!==ggml[key].bytes)throw Error('Fel modellstorlek')
       if(parts && pending)await flush()
       // Only mark the file complete after the last part has been written.
       const headers={'Content-Type':type}
@@ -525,7 +551,7 @@ save.onclick=async()=>{
     save.textContent='Kontrollera lagring och nätverk. Försök igen.'
   }finally{
     saving=false
-    picker.disabled=false
+    enginePicker.disabled=picker.disabled=false
     toggle.disabled=!isSecureContext || !navigator.mediaDevices
     save.disabled=saved
     $('#loading').hidden=true
