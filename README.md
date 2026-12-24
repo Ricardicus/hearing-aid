@@ -29,6 +29,8 @@ Prova Tiny om sidan laddas om under textning. För att minska minnesbehovet slä
 
 Dubbelklicka på Start.command och öppna http://127.0.0.1:8787/ i Chrome. Servern är bara tillgänglig på datorn. Avsluta med Ctrl+C.
 
+Den lokala servern i `serve.py` svarar med HTTP 206 när Transformers.js begär den första byten för att kontrollera en modells filstorlek. Därefter hämtas hela filen med HTTP 200.
+
 ## Använd på telefonen
 
 1. Kör ./setup.sh i mobile/ om modellfilerna saknas. Filerna i site/vendor och site/models ingår inte i Git. Skriptet hämtar och verifierar dem.
@@ -59,7 +61,8 @@ Vid start visar stapeln hur mycket av den valda modellen som lästs in. Därefte
 Stoppa textningen och öppna **Mikrofon, prestanda och offline → Talmotor**. Under textning ser du den aktiva motorn bredvid mikrofonstatusen.
 
 - **Auto** jämför WebGPU och CPU när webbläsaren erbjuder WebGPU. En motor i taget kör ett syntetiskt testljud. Efter uppvärmning används medeltiden för två körningar per motor. Appen väljer den snabbaste och sparar resultatet för modellen, webbläsaren och antalet CPU-trådar. Tryck på **Testa igen vid nästa start** för att göra om mätningen.
-- **whisper.cpp · Q5** använder en CPU-tråd och WebAssembly SIMD. Välj detta läge manuellt för att prova mindre modellfiler. Auto jämför bara ONNX-lägena.
+- **whisper.cpp · Q5 · CPU** använder en CPU-tråd och WebAssembly SIMD. Auto jämför bara ONNX-lägena.
+- **whisper.cpp · Q5 · WebGPU (test)** kör delar av beräkningen på grafikkretsen. Det kräver WebGPU med `shader-f16` i en web worker. Vid fel eller om stöd saknas tar whisper.cpp på CPU över med samma Q5-modell. Det kan ta en stund att starta om textningen.
 - **WebGPU** är experimentellt. Vid fel eller om stöd saknas går appen över till CPU. Övergången kan pausa textningen medan modellen laddas om.
 - **CPU** hoppar över GPU-testet. Prova detta läge med Tiny om telefonen blir varm eller sidan laddas om.
 
@@ -68,17 +71,19 @@ Första jämförelsen kan ta tid och modellen kan behöva hämtas flera gånger.
 ### Prova whisper.cpp på mobilen
 
 1. Stoppa textningen och välj **Tiny** under **Modell**.
-2. Öppna **Mikrofon, prestanda och offline → Talmotor** och välj **whisper.cpp · Q5**. Appen kommer ihåg valet.
-3. Tryck på **Spara Tiny Q5 offline** på wifi. Vänta på **Tillgänglig offline**. En tidigare sparad ONNX-modell kräver andra filer.
-4. Tryck på **Starta**. När mikrofonen är igång visas **whisper.cpp** bredvid statusen. Du kan byta tillbaka till **Auto** efter **Stoppa**.
+2. Öppna **Mikrofon, prestanda och offline → Talmotor** och välj **whisper.cpp · Q5 · WebGPU (test)** eller **whisper.cpp · Q5 · CPU**. Appen kommer ihåg valet.
+3. Tryck på **Spara Tiny Q5 offline** på wifi. Vänta på **Tillgänglig offline**. När du sparar WebGPU-läget ingår även CPU-motorn. Har du redan sparat Q5 för CPU, tryck på sparknappen igen efter bytet för att lägga till WebGPU.
+4. Tryck på **Starta**. Bredvid statusen visas **whisper.cpp · WebGPU** eller **whisper.cpp · CPU**. Tiden för senaste textningen visas i inställningarna. Den första textningen kan ta längre tid när grafikkretsen förbereds. Du kan byta tillbaka till **Auto** efter **Stoppa**.
 
-Tiny kräver cirka 31 MB inklusive motorn. Q5-modellfilerna är cirka 30 MB för Tiny, 55 MB för Base, 175 MB för Small och 539 MB för Medium. De två största är främst avsedda för datorer. Base Q4 och Q4F16 är ONNX-varianter. Om någon av dem är vald vid bytet används Base Q5.
+Tiny kräver cirka 31 MB för CPU eller 35 MB för WebGPU inklusive reservmotorn. Grafikkretsen behöver också arbetsminne. Om sidan laddas om under textning på iPhone väljer appen Tiny på CPU vid nästa besök i samma flik. Q5-modellfilerna är cirka 30 MB för Tiny, 55 MB för Base, 175 MB för Small och 539 MB för Medium. De två största är främst avsedda för datorer. Base Q4 och Q4F16 är ONNX-varianter. Om någon av dem är vald vid bytet används Base Q5.
 
 Ljudet stannar i webbläsaren. Motorn läser modellfilen direkt till WebAssembly-minnet, kontrollerar SHA-256 och släpper arbetsminnet när du stoppar. Hastigheten och minnesbehovet varierar mellan enheter. Prova Tiny om större modeller inte fungerar.
 
 ### Bygg om whisper.cpp vid behov
 
 De färdigbyggda filerna i `site/cpp/` ingår i webbappen och kopieras av båda byggkommandona. Källkoden till kopplingen finns i `cpp/caption.cpp`. Med Emscripten 4.0.15 aktiverat, CMake, Git och Python 3 kan du köra `python3 cpp/build.py` från `mobile/`. Skriptet hämtar [whisper.cpp v1.7.6](https://github.com/ggml-org/whisper.cpp/tree/v1.7.6) och bygger den låsta revisionen. Med en lokal klon kan du köra `python3 cpp/build.py ../.whisper`. MIT-licensen följer med i `site/cpp/LICENSE.txt`.
+
+För WebGPU, aktivera Emscripten 7.0.5 och kör `python3 cpp/build.py --webgpu`. Den separata motorn använder [whisper.cpp c331e9c](https://github.com/ggml-org/whisper.cpp/tree/c331e9ca30b539cb5104150cabd654b6d6cd011c) med ggml WebGPU, Emdawnwebgpu och Asyncify. Licenser finns i `site/cpp/WEBGPU-LICENSE.txt`.
 
 ## Snabbare textning
 
@@ -144,6 +149,9 @@ Kör följande i Chrome på en Mac med WebGPU och testklippet ovan. Varje test f
 IOS=1 MODEL=tiny ENGINE=auto CHECK_AUTO=1 node tests/browser.cjs
 IOS=1 MODEL=tiny ENGINE=cpp EXPECT_FINAL=cpp MEMORY=1 node tests/browser.cjs
 IOS=1 MODEL=tiny ENGINE=cpp RETENTION=1 node tests/browser.cjs
+IOS=1 MODEL=tiny ENGINE=cpp-gpu EXPECT_ENGINE=cpp-gpu EXPECT_FINAL=cpp-gpu node tests/browser.cjs
+IOS=1 MODEL=tiny ENGINE=cpp-gpu EXPECT_ENGINE=cpp-gpu FAIL_GPU=1 EXPECT_FINAL=cpp node tests/browser.cjs
+IOS=1 MODEL=tiny ENGINE=cpp-gpu NO_GPU=1 EXPECT_ENGINE=cpp EXPECT_FINAL=cpp node tests/browser.cjs
 IOS=1 ENGINE=webgpu EXPECT_FINAL=webgpu node tests/browser.cjs
 ONLINE=1 REVISIT=1 ENGINE=webgpu EXPECT_ENGINE=webgpu FAIL_GPU=1 EXPECT_FINAL=wasm node tests/browser.cjs
 ```

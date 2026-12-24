@@ -8,7 +8,7 @@ const output=pages?'pages-dist':'dist'
 const bundled=pages?['tiny','base','small','baseq4','baseq4f16']:[]
 await mkdir(output,{recursive:true})
 await mkdir(output+'/cpp',{recursive:true})
-for(const name of ['whisper.js','whisper.wasm','LICENSE.txt']){
+for(const name of ['whisper.js','whisper.wasm','webgpu.js','webgpu.wasm','LICENSE.txt','WEBGPU-LICENSE.txt']){
   await copyFile('site/cpp/'+name,output+'/cpp/'+name)
 }
 for(const entry of await readdir('site',{withFileTypes:true})){

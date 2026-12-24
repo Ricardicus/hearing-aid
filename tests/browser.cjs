@@ -66,7 +66,7 @@ async function run(){
    const engine=JSON.stringify(process.env.ENGINE)
    await evaluate(`const engine=document.querySelector('#engine');engine.value=${engine};engine.onchange()`)
    if(await evaluate('engine.value')!==process.env.ENGINE)throw Error('Incorrect engine')
-   if(process.env.ENGINE==='cpp'){
+   if(['cpp','cpp-gpu'].includes(process.env.ENGINE)){
      if(!await evaluate("document.querySelector('#thread-setting').hidden && document.querySelector('#info').textContent.includes('Q5')"))throw Error('Missing whisper.cpp controls')
      if(!await evaluate("document.querySelector('#model option[value=baseq4]').disabled"))throw Error('Incompatible ONNX model enabled')
    }
@@ -88,7 +88,7 @@ async function run(){
  await sleep(1200)
  console.log(await evaluate('document.body.innerText'))
  
- if(process.env.ENGINE==='cpp' && !await evaluate("document.querySelector('#engine').value==='cpp'"))throw Error('Lost whisper.cpp setting')
+ if(['cpp','cpp-gpu'].includes(process.env.ENGINE) && await evaluate("document.querySelector('#engine').value")!==process.env.ENGINE)throw Error('Lost whisper.cpp setting')
  if(process.env.THREADS)await evaluate(`const control=document.querySelector('#threads');control.value='${Number(process.env.THREADS)}';control.onchange()`)
  await evaluate(`window.decodes=[]
  new MutationObserver(()=>decodes.push(Number(document.body.dataset.inference))).observe(document.body,{attributes:true,attributeFilter:['data-inference']})`)
@@ -107,10 +107,13 @@ async function run(){
  await evaluate(`window.progressSeen=false;new MutationObserver(()=>{
     if(document.querySelector('#amount').textContent.includes('%'))window.progressSeen=true
  }).observe(document.querySelector('#amount'),{childList:true})`)
+ if(process.env.NO_GPU){
+   await evaluate("Object.defineProperty(navigator,'gpu',{value:undefined})")
+ }
  if(process.env.FAIL_GPU){
    await evaluate(`window.Worker=class extends Worker{
      postMessage(data,transfer){
-       if(data.device)this.gpu=data.device==='webgpu'
+       if(data.device)this.gpu=['webgpu','cpp-gpu'].includes(data.device)
        if(this.gpu && data.pcm){
          window.injectedFailure=true
          this.dispatchEvent(new MessageEvent('message',{data:{error:'Simulated GPU failure'}}))
@@ -141,6 +144,10 @@ async function run(){
    if(i===239 || status.includes('kunde inte'))throw Error(status)
  }
  console.log('ENGINE',await evaluate(`[document.body.dataset.engine,document.querySelector('#engine-info').textContent,!!navigator.gpu]`))
+ if(process.env.ENGINE==='cpp-gpu'){
+   const label=await evaluate("document.querySelector('#active-engine').textContent")
+   if(!label.includes(process.env.NO_GPU?'CPU':'WebGPU'))throw Error('Missing active device indicator')
+ }
  if(process.env.EXPECT_ENGINE && await evaluate('document.body.dataset.engine')!==process.env.EXPECT_ENGINE)throw Error('Unexpected engine')
  if(process.env.CHECK_AUTO){
    const ok=await evaluate(`Object.keys(localStorage).some(k=>{

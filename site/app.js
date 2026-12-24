@@ -7,7 +7,7 @@ const main=$('main'), previous=$('#previous'), clearButton=$('#clear')
 const retention=$('#retention'), pause=$('#pause')
 const gain=$('#gain'), device=$('#device'), meter=$('meter')
 const threadPicker=$('#threads'), enginePicker=$('#engine')
-const usesCpp=()=>enginePicker.value==='cpp'
+const usesCpp=(device=enginePicker.value)=>device==='cpp' || device==='cpp-gpu'
 const parallel=window.crossOriginIsolated && typeof SharedArrayBuffer!=='undefined'
 threadPicker.value=['1','2','4'].includes(localStorage.threads)?localStorage.threads:'0'
 function requestedThreads(){
@@ -17,7 +17,8 @@ function requestedThreads(){
   return Math.min(4,cores,Number(threadPicker.value)||auto)
 }
 function threadInfo(count=requestedThreads(),elapsed){
-  const label=count===1?'1 tråd':count+' trådar'
+  const label=usesCpp() && ready ? engineName[document.body.dataset.engine] :
+    count===1?'1 tråd':count+' trådar'
   $('#performance').textContent=label+(elapsed!=null?' · '+elapsed+' ms för senaste textningen.':'.')+
     (usesCpp()?'':!parallel?' Öppna sidan igen för att aktivera fler trådar om webbläsaren stöder det.':
     count>1?' Välj 1 om enheten blir varm eller sidan laddas om.':'')
@@ -140,8 +141,8 @@ function engineError(error){
   stop('Modellen kunde inte laddas. Kontrollera nätverket eller välj en mindre modell.')
 }
 const engineInfo=$('#engine-info'), retest=$('#retest')
-enginePicker.value=['webgpu','wasm','cpp'].includes(localStorage.engine)?localStorage.engine:'auto'
-const engineName={webgpu:'WebGPU',wasm:'CPU',cpp:'whisper.cpp'}
+enginePicker.value=['webgpu','wasm','cpp','cpp-gpu'].includes(localStorage.engine)?localStorage.engine:'auto'
+const engineName={webgpu:'WebGPU',wasm:'CPU',cpp:'whisper.cpp · CPU','cpp-gpu':'whisper.cpp · WebGPU'}
 let gpuTimer, retryBlocks, gpuFailure
 function scoreKey(){
   return 'engine-v1:'+picker.value+':'+requestedThreads()+':'+navigator.userAgent
@@ -153,7 +154,10 @@ function describeEngine(){
   $('#thread-setting').hidden=usesCpp()
   if(usesCpp()){
     retest.hidden=true
-    engineInfo.textContent='KB-Whisper Q5 körs på CPU med WebAssembly. Prova Tiny på mobilen.'
+    engineInfo.textContent=enginePicker.value==='cpp'
+      ?'KB-Whisper Q5 körs på CPU med WebAssembly. Prova Tiny på mobilen.'
+      :navigator.gpu?'WebGPU är experimentellt. Vid fel används samma Q5-modell på CPU. Prova Tiny på mobilen.'
+      :'WebGPU saknas. Q5 körs på CPU.'
     return
   }
   const score=getScore()
@@ -183,7 +187,10 @@ retest.onclick=()=>{
 }
 function startEngine(){
   if(lowMemory)sessionStorage.runningModel=picker.value
-  if(usesCpp())return load('cpp',1)
+  if(usesCpp()){
+    describeEngine()
+    return load(navigator.gpu?enginePicker.value:'cpp',1)
+  }
   const auto=enginePicker.value==='auto'
   const score=auto && getScore()
   const choice=auto?(score?.winner||'webgpu'):enginePicker.value
@@ -193,9 +200,10 @@ function startEngine(){
 }
 function load(device,threads,measure=false,gpuScore=null){
   const key=picker.value
-  const gpu=device==='webgpu'
+  const cpp=usesCpp(device)
+  const gpu=device==='webgpu' || device==='cpp-gpu'
   const label=engineName[device]
-  const current=new Worker(device==='cpp'?'./cpp-worker.js':'./worker.js',{type:'module'})
+  const current=new Worker(cpp?'./cpp-worker.js':'./worker.js',{type:'module'})
   worker=current
   progress('Läser in KB-Whisper '+models[key].label+' · '+label)
   function failed(error){
@@ -208,7 +216,7 @@ function load(device,threads,measure=false,gpuScore=null){
       engineInfo.textContent='WebGPU kunde inte användas. Byter till CPU.'
       statusLine.textContent='Byter till CPU …'
       waiting=pending
-      load('wasm',threads)
+      load(cpp?'cpp':'wasm',threads)
     }else if(threads>1 && active && !ready){
       unload()
       threadPicker.value=localStorage.threads='1'
@@ -235,7 +243,7 @@ function load(device,threads,measure=false,gpuScore=null){
     }
     if(data.bytes!==undefined){
       const model=models[key]
-      const total=device==='cpp'?ggml[key].bytes:model.bytes
+      const total=cpp?ggml[key].bytes:model.bytes
       if(data.bytes>=total){
         progress('Startar KB-Whisper '+model.label+' · '+label)
         if(gpu){
@@ -389,7 +397,7 @@ window.addEventListener('pagehide',()=>{stop();clearText()})
 document.addEventListener('visibilitychange',()=>{if(document.hidden && active)stop()})
 
 const picker=$('#model'), save=$('#save')
-const cacheName='direkttext-mobile-v12'
+const cacheName='direkttext-mobile-v13'
 let cache, saved=false, saving=false
 function unload(){
   clearTimeout(gpuTimer)
@@ -413,15 +421,19 @@ function progress(phase,bytes,total){
 const onnxFiles=['./vendor/transformers-4.3.2.js','./vendor/ort-wasm-simd-threaded.asyncify.mjs',
   './vendor/ort-wasm-simd-threaded.asyncify.wasm','./worker.js']
 const cppFiles=['./cpp-worker.js','./cpp/whisper.js','./cpp/whisper.wasm']
+const gpuFiles=['./cpp/webgpu.js','./cpp/webgpu.wasm']
 const sharedFiles=['./mic.js','./config.js','./models.js',
   './app.js','./style.css','./icon-192.png','./icon-512.png','./app.webmanifest','./index.html','./']
-async function missing(key,cpp){
+async function missing(key,engine){
+  const cpp=usesCpp(engine)
   const shell=[...sharedFiles,...(cpp?cppFiles:onnxFiles)]
+  if(engine==='cpp-gpu')shell.push(...gpuFiles)
   const files=[]
   for(const file of [...shell,...modelFiles(key,cpp)]){
     if(await cache.match(file))continue
     if(!shell.includes(file) || file.startsWith('./vendor/')){
-      if(await caches.match(file,{cacheName:'direkttext-mobile-v11'}) ||
+      if(await caches.match(file,{cacheName:'direkttext-mobile-v12'}) ||
+         await caches.match(file,{cacheName:'direkttext-mobile-v11'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v10'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v9'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v8'}) ||
@@ -454,7 +466,7 @@ function describe(){
   $('#advice').classList.toggle('recommended',picker.value==='tiny')
   const model=models[picker.value]
   const cpp=usesCpp()
-  const size=Math.round((cpp?ggml[picker.value].bytes+900000:model.bytes+27502751)/1e6)
+  const size=Math.round((cpp?ggml[picker.value].bytes+(enginePicker.value==='cpp-gpu'?5200000:900000):model.bytes+27502751)/1e6)
   $('#info').textContent=(cpp?'whisper.cpp · Q5 · ':'')+(saved?'Tillgänglig offline. ':'Första gången cirka '+size+' MB. ')+
     (saved || (!cpp && isBundled(picker.value))?'':'Modellen hämtas från Hugging Face.')
   save.textContent=saved?'Tillgänglig offline':'Spara '+model.label+(cpp?' Q5':'')+' offline'
@@ -462,13 +474,13 @@ function describe(){
 }
 async function selection(){
   const key=picker.value
-  const cpp=usesCpp()
+  const engine=enginePicker.value
   saved=false
   describe()
   if(!cache)return
   save.disabled=true
-  const files=await missing(key,cpp)
-  if(key!==picker.value || cpp!==usesCpp())return
+  const files=await missing(key,engine)
+  if(key!==picker.value || engine!==enginePicker.value)return
   saved=!files.length
   describe()
 }
@@ -477,7 +489,7 @@ if(lowMemory && sessionStorage.runningModel){
   sessionStorage.removeItem('runningModel')
   picker.value='tiny'
   threadPicker.value=localStorage.threads='1'
-  enginePicker.value=localStorage.engine='wasm'
+  enginePicker.value=localStorage.engine=usesCpp()?'cpp':'wasm'
   statusLine.textContent='Förra sessionen avbröts. Prova Tiny.'
 }
 picker.onchange=()=>{
@@ -507,7 +519,7 @@ save.onclick=async()=>{
   const title='Sparar KB-Whisper '+models[key].label
   progress(title)
   try{
-    const files=await missing(key,usesCpp())
+    const files=await missing(key,enginePicker.value)
     for(const [index,file] of files.entries()){
       const phase=title+' · fil '+(index+1)+' av '+files.length
       progress(phase)

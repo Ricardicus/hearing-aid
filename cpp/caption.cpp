@@ -3,6 +3,24 @@
 #include <cstdlib>
 #include <string>
 
+#ifdef CAPTION_WEBGPU
+#include "ggml-backend.h"
+
+// Device loss can arrive between calls, without a failed return code.
+EM_JS(void, gpu_error, (const char *message), {
+    postMessage({error: UTF8ToString(message)});
+});
+
+// Probe ggml itself before downloading weights. Its WebGPU registry only
+// exposes a GPU when the adapter supports the required shader features.
+extern "C" int probe_gpu() {
+    whisper_log_set([](ggml_log_level level, const char *message, void *) {
+        if (level == GGML_LOG_LEVEL_ERROR) gpu_error(message);
+    }, nullptr);
+    return ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU) != nullptr;
+}
+#endif
+
 // One instance per dedicated worker. Terminating it releases the entire heap.
 static whisper_context *context;
 static whisper_state *state;
@@ -34,7 +52,11 @@ static void progress(whisper_context *ctx, whisper_state *, const whisper_token_
 
 extern "C" int load_model(void *bytes, size_t length) {
     auto params = whisper_context_default_params();
+#ifdef CAPTION_WEBGPU
+    params.use_gpu = true;
+#else
     params.use_gpu = false;
+#endif
     context = whisper_init_from_buffer_with_params_no_state(bytes, length, params);
     // Reuse the download buffer's space when allocating inference state.
     std::free(bytes);

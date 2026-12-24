@@ -1,5 +1,5 @@
-const version='direkttext-mobile-v12'
-const previousVersions=[11,10,9,8,7,6,5,4,3,1].map(n=>'direkttext-mobile-v'+n)
+const version='direkttext-mobile-v13'
+const previousVersions=[12,11,10,9,8,7,6,5,4,3,1].map(n=>'direkttext-mobile-v'+n)
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   // Upgrade saved installations as a unit. Keep the old worker if the
   // connection drops, and reuse the large model and runtime files in place.
@@ -8,6 +8,9 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
     const cache=await caches.open(version)
     const files=['./','./index.html','./style.css','./app.js','./worker.js',
       './mic.js','./models.js','./config.js','./app.webmanifest','./icon-192.png','./icon-512.png']
+    if(await caches.match('./cpp-worker.js',{cacheName})){
+      files.push('./cpp-worker.js','./cpp/whisper.js','./cpp/whisper.wasm')
+    }
     await cache.addAll(files.map(file=>new Request(file,{cache:'reload'})))
     break
   }
