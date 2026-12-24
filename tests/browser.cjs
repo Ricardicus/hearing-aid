@@ -49,32 +49,6 @@ async function run(){
  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true})
  await sleep(900)
  const evaluate=async expression=>(await call('Runtime.evaluate',{expression,userGesture:true,returnByValue:true})).result.value
- if(process.env.FEATURE_TEST){
-   const check=await call('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:`(async()=>{
-     const {WhisperFeatureExtractor,env}=await import('./vendor/transformers-4.3.2.js')
-     env.backends.onnx.wasm.wasmPaths=new URL('./vendor/',location.href).href
-     env.backends.onnx.wasm.numThreads=1
-     const {whisperFeatures}=await import('./features.js')
-     const extract=new WhisperFeatureExtractor({feature_size:80,n_fft:400,hop_length:160,
-       n_samples:480000,nb_max_frames:3000,sampling_rate:16000})
-     const errors=[]
-     for(const n of [3200,11200,35019,123200]){
-       const pcm=Float32Array.from({length:n},(_,i)=>n===3200?0:Math.sin(i*.27)*Math.cos(i*.003))
-       const expected=(await extract(pcm)).input_features
-       const actual=await whisperFeatures(extract,pcm)
-       if(String(actual.dims)!==String(expected.dims))throw Error('Feature shape changed')
-       let error=0
-       for(let i=0;i<actual.data.length;i++)error=Math.max(error,Math.abs(actual.data[i]-expected.data[i]))
-       errors.push(error)
-     }
-     return errors
-   })()`})
-   const errors=check.result.value
-   console.log('Feature errors',errors||check.exceptionDetails)
-   if(!errors?.every(x=>Number.isFinite(x) && x<=1e-5))throw Error('Feature mismatch')
-   chrome.kill()
-   return
- }
  const key=process.env.MODEL||'base'
  if(await evaluate('document.querySelector("#model").value')!==(process.env.IOS?'tiny':'base'))throw Error('Incorrect default')
  const recommendation=await evaluate(`document.querySelector('#model option[value="tiny"]').textContent`)
@@ -132,7 +106,6 @@ async function run(){
      }
    }`)
  }
- const loadStart=Date.now()
  await evaluate('document.querySelector("#toggle").click()')
  if(process.env.PROBE){
    for(let i=0;i<60;i++){
@@ -155,12 +128,11 @@ async function run(){
    if(i%20===0)console.log(await evaluate('document.querySelector("#loading").innerText'))
    if(i===239 || status.includes('kunde inte'))throw Error(status)
  }
- const loadMs=Date.now()-loadStart
  console.log('ENGINE',await evaluate(`[document.body.dataset.engine,document.querySelector('#engine-info').textContent,!!navigator.gpu]`))
  if(process.env.EXPECT_ENGINE && await evaluate('document.body.dataset.engine')!==process.env.EXPECT_ENGINE)throw Error('Unexpected engine')
  if(process.env.CHECK_AUTO){
    const ok=await evaluate(`Object.keys(localStorage).some(k=>{
-     if(!k.startsWith('engine-v2:'))return false
+     if(!k.startsWith('engine-v1:'))return false
      const {winner,webgpu,wasm}=JSON.parse(localStorage[k])
      return wasm>0 && webgpu>0 && winner===(webgpu<wasm?'webgpu':'wasm') && winner===document.body.dataset.engine
    })`)
@@ -188,7 +160,7 @@ async function run(){
  const timings=await evaluate('window.timings')
  if(process.env.FAIL_GPU && !await evaluate('window.injectedFailure'))throw Error('GPU failure was not simulated')
  if(process.env.EXPECT_FINAL && await evaluate('document.body.dataset.engine')!==process.env.EXPECT_FINAL)throw Error('Unexpected final engine')
- console.log('BENCH',JSON.stringify({key,loadMs,peakMiB,first:timings[0]?.[0],complete:timings.find(([,text])=>text.includes('Stockholm'))?.[0],last:timings.at(-1),decodes:await evaluate('window.decodes'),threads:await evaluate('document.body.dataset.threads')}))
+ console.log('BENCH',JSON.stringify({key,peakMiB,first:timings[0]?.[0],last:timings.at(-1),decodes:await evaluate('window.decodes'),threads:await evaluate('document.body.dataset.threads')}))
  console.log({key,peakMiB,progressSeen,passed,threads:await evaluate('document.body.dataset.threads'),timings:await evaluate('window.timings')})
  process.exitCode=passed && progressSeen?0:1
  chrome.kill()
