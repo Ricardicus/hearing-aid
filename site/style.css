@@ -1,22 +1,29 @@
 :root{color-scheme:dark;--mint:#80efd0;background:#11181c;color:#fafbf9;font:18px -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
 *{box-sizing:border-box}
 body{margin:auto;max-width:980px;min-height:100vh;height:100dvh;min-height:100dvh;display:flex;flex-direction:column;padding:max(12px,env(safe-area-inset-top)) 5vw max(12px,env(safe-area-inset-bottom))}
-header,.row,label{display:flex;align-items:center;gap:10px}
+header,.row,label:not([hidden]),#actions{display:flex;align-items:center;gap:10px}
 header{padding-bottom:12px;border-bottom:1px solid #354148}
 strong{font-size:21px;margin-right:auto}
 button,select{font:inherit;color:inherit;background:#25343b;padding:10px;border:0;border-radius:13px;min-height:48px;min-width:48px;cursor:pointer}
 button:disabled{opacity:.7}
-main{flex:1;min-height:110px;overflow:auto;align-content:center;overflow-wrap:anywhere;padding:16px 0}
+main{flex:1;min-height:110px;overflow:auto;align-content:safe center;overflow-wrap:anywhere;padding:16px 0}
 small{font-size:13px;letter-spacing:1.6px;color:var(--mint);font-weight:bold}
 h1{font-size:clamp(36px,8vw,68px);letter-spacing:-.04em;margin:12px 0}
 p,summary{color:#c4d2d7;line-height:1.5}
 p{max-width:32em;margin:8px 0}
 #info{font-size:15px}
-#draft{font-weight:550;line-height:1.24}
+#captions{font-weight:550;line-height:1.24}
+/* Keep the model selector available after Stop without covering the history. */
+main:has(#draft:not(:empty)) #intro > :not(label){display:none}
+#previous{color:#c4d2d7}
+#previous>div{margin-bottom:.55em}
+#actions button{align-self:stretch}
+#clear{padding-inline:16px}
+#retention{min-width:0}
 .row,label{justify-content:space-between;margin:12px 0}
 meter{width:24%;flex-shrink:0}
 #toggle,#save{width:100%;font-weight:bold}
-#toggle{background:var(--mint);color:#082720;font-size:23px;padding:17px}
+#toggle{flex:1;background:var(--mint);color:#082720;font-size:23px;padding:17px}
 #toggle.active{background:#ffb5a6;color:#35100d}
 summary{padding:14px 0;text-align:center;cursor:pointer}
 input{accent-color:var(--mint);width:38%}

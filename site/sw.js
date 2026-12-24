@@ -1,5 +1,18 @@
-const version='direkttext-mobile-v8'
-self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()))
+const version='direkttext-mobile-v11'
+const previousVersions=[10,9,8,7,6,5,4,3,1].map(n=>'direkttext-mobile-v'+n)
+self.addEventListener('install',event=>event.waitUntil((async()=>{
+  // Upgrade saved installations as a unit. Keep the old worker if the
+  // connection drops, and reuse the large model and runtime files in place.
+  for(const cacheName of previousVersions){
+    if(!await caches.match('./',{cacheName}))continue
+    const cache=await caches.open(version)
+    const files=['./','./index.html','./style.css','./app.js','./worker.js',
+      './mic.js','./models.js','./config.js','./app.webmanifest','./icon-192.png','./icon-512.png']
+    await cache.addAll(files.map(file=>new Request(file,{cache:'reload'})))
+    break
+  }
+  await self.skipWaiting()
+})()))
 self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()))
 
 // Isolate controlled pages and workers so WebAssembly can share memory.
@@ -42,7 +55,7 @@ self.addEventListener('fetch',event=>{
     let response=await cache.match(request)
     if(response?.headers.has('X-Caption-Parts'))return streamParts(cache,request,response)
     if(!response && (!local || /\/(models|vendor)\//.test(url.pathname))){
-      for(const old of ['direkttext-mobile-v7','direkttext-mobile-v6','direkttext-mobile-v5','direkttext-mobile-v4','direkttext-mobile-v3','direkttext-mobile-v1']){
+      for(const old of previousVersions){
         response=await caches.match(request,{cacheName:old})
         if(response?.headers.has('X-Caption-Parts'))return streamParts(await caches.open(old),request,response)
         if(response)break

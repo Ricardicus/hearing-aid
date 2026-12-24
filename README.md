@@ -1,6 +1,19 @@
 # Direkttext för mobilen
 
-En fristående webbapp för svenska undertexter. Ljud och text behandlas i webbläsaren utan någon server för taligenkänning. Bara den aktuella frasen visas. Den försvinner tre sekunder efter senaste uppdateringen.
+En fristående webbapp för svenska undertexter. Ljud och text behandlas i webbläsaren utan någon server för taligenkänning.
+
+## Textvisning
+
+Välj **Textvisning** ovanför **Starta**. Du kan byta läge även medan mikrofonen är på.
+
+- **Auto · 3 sekunder** är förvalt. Den aktuella frasen försvinner tre sekunder efter den senaste textuppdateringen.
+- **Rensa vid tystnad** visar alla fraser tills mikrofonen har registrerat 2, 3, 5, 10 eller 30 sekunder utan tal. Välj tid under **Efter**.
+- **Senaste frasen** eller **Senaste 2–5, 10, 20 eller 50 fraserna** behåller det valda antalet även under pauser. Den pågående frasen räknas en gång, även om orden ändras.
+- **Tills jag rensar** behåller alla fraser på sidan.
+
+Den senaste frasen visas i vitt. Bläddra upp för att läsa äldre text och tillbaka till slutet för att följa samtalet igen. **Rensa** tar bort all text direkt. Om du minskar antalet fraser tas äldre text bort. Webbläsaren kommer ihåg inställningarna. Texten försvinner när sidan laddas om.
+
+Om **Textvisning** saknas i en tidigare sparad app, öppna den med internetanslutning och ladda om sidan när uppdateringen har hämtats. Sparade modellfiler återanvänds.
 
 ## GitHub Pages
 
@@ -78,6 +91,8 @@ node tests/browser.cjs
 ```
 
 Testet kör Chrome med en tillfällig profil, sparar appen offline, simulerar nätavbrott och matar in syntetiskt tal. Det söker efter Stockholm i undertexten. Kör ONLINE=1 node tests/browser.cjs för att hoppa över offlinesteget.
+
+Kör `ONLINE=1 REVISIT=1 ENGINE=wasm RETENTION=1 node tests/browser.cjs` för att testa textvisning med upprepade fraser, ändrad gräns, tystnad, manuell rensning och sparade inställningar.
 
 Testa Tiny med `ONLINE=1 REVISIT=1 MODEL=tiny node tests/browser.cjs`. Testa Small eller Medium med `ONLINE=1 MODEL=small node tests/browser.cjs` respektive `ONLINE=1 MODEL=medium node tests/browser.cjs`. Lägg till `PROBE=1` för att avbryta efter första procenten.
 

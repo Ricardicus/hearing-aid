@@ -15,7 +15,7 @@
   <button id="minus" aria-label="Minska texten">A−</button>
   <button id="plus" aria-label="Förstora texten">A+</button>
 </header>
-<main>
+<main tabindex="0" aria-label="Undertexter">
   <div id="intro">
     <small>SVENSKA · KB-WHISPER</small>
     <h1>Se vad som sägs.</h1>
@@ -37,7 +37,10 @@
     <p id="advice" aria-live="polite"></p>
     <p id="info"></p>
   </div>
-  <div id="draft" aria-live="polite"></div>
+  <div id="captions">
+    <div id="previous"></div>
+    <div id="draft" aria-live="polite"></div>
+  </div>
 </main>
 <footer>
   <div id="loading" hidden>
@@ -46,7 +49,36 @@
     <div id="amount"></div>
   </div>
   <div class="row"><span id="status" role="status">Redo att starta</span><small id="active-engine"></small><meter aria-label="Ljudnivå" value="0" max="1"></meter></div>
-  <button id="toggle">Starta</button>
+  <label>Textvisning
+    <select id="retention">
+      <option value="auto">Auto · 3 sekunder</option>
+      <option value="silence">Rensa vid tystnad</option>
+      <optgroup label="Behåll senaste fraserna">
+        <option value="1">Senaste frasen</option>
+        <option value="2">Senaste 2 fraserna</option>
+        <option value="3">Senaste 3 fraserna</option>
+        <option value="4">Senaste 4 fraserna</option>
+        <option value="5">Senaste 5 fraserna</option>
+        <option value="10">Senaste 10 fraserna</option>
+        <option value="20">Senaste 20 fraserna</option>
+        <option value="50">Senaste 50 fraserna</option>
+      </optgroup>
+      <option value="all">Tills jag rensar</option>
+    </select>
+  </label>
+  <label id="pause-setting" hidden>Efter
+    <select id="pause" aria-label="Sekunder av tystnad före rensning">
+      <option value="2">2 s</option>
+      <option value="3" selected>3 s</option>
+      <option value="5">5 s</option>
+      <option value="10">10 s</option>
+      <option value="30">30 s</option>
+    </select>
+  </label>
+  <div id="actions">
+    <button id="toggle">Starta</button>
+    <button id="clear" hidden>Rensa</button>
+  </div>
   <details>
     <summary>Mikrofon, prestanda och offline</summary>
     <label>Talmotor

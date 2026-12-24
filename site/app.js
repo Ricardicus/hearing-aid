@@ -3,6 +3,8 @@ const lowMemory=/iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1)
 const $ = s=>document.querySelector(s)
 const statusLine=$('#status'), toggle=$('#toggle'), draft=$('#draft')
+const main=$('main'), previous=$('#previous'), clearButton=$('#clear')
+const retention=$('#retention'), pause=$('#pause')
 const gain=$('#gain'), device=$('#device'), meter=$('meter')
 const threadPicker=$('#threads')
 const parallel=window.crossOriginIsolated && typeof SharedArrayBuffer!=='undefined'
@@ -28,9 +30,9 @@ threadPicker.onchange=()=>{
 let size = Number(localStorage.size)||38
 function resize(delta) {
   size = Math.min(90,Math.max(24,size+delta))
-  draft.style.fontSize = size+'px'
+  $('#captions').style.fontSize = size+'px'
   localStorage.size = size
-  $('main').scrollTop = $('main').scrollHeight
+  if(draft.textContent)main.scrollTop = main.scrollHeight
 }
 $('#minus').onclick=()=>resize(-4)
 $('#plus').onclick=()=>resize(4)
@@ -50,10 +52,60 @@ async function devices() {
 }
 let worker, ready=false, busy=false, session=0, active=false, stream, ctx, node, timer
 let frames=[], silence=0, voiced=0, fresh=0, waiting=null, noise=.001
+let decodingStart, displayedStart
 function resetPhrase(){
   frames=[]
-  silence=voiced=fresh=0
+  voiced=fresh=0
 }
+function clearText(){
+  clearTimeout(timer)
+  previous.replaceChildren()
+  draft.textContent=''
+  displayedStart=null
+  clearButton.hidden=true
+}
+function clearCaptions(){
+  clearText()
+  // Discard pending audio and ignore any words still streaming from it.
+  decodingStart=waiting=retryBlocks=null
+  resetPhrase()
+}
+clearButton.onclick=clearCaptions
+function applyRetention(){
+  clearTimeout(timer)
+  const mode=retention.value
+  $('#pause-setting').hidden=mode!=='silence'
+  const limit=mode==='auto'?1:Number(mode)||Infinity
+  while(previous.childElementCount>=limit)previous.firstElementChild.remove()
+  if(mode==='auto' && draft.textContent)timer=setTimeout(clearText,3000)
+}
+function showCaption(data){
+  // Every partial and final decode of a phrase shares its first audio frame.
+  const same=displayedStart===decodingStart
+  if(same && data.partial && data.text.length<=draft.textContent.length)return
+  const follow=main.scrollHeight-main.clientHeight-main.scrollTop<24
+  if(!same && draft.textContent && !['auto','1'].includes(retention.value)){
+    const line=document.createElement('div')
+    line.textContent=draft.textContent
+    previous.append(line)
+  }
+  displayedStart=decodingStart
+  if(draft.textContent!==data.text)draft.textContent=data.text
+  clearButton.hidden=false
+  applyRetention()
+  if(follow || !previous.childElementCount)main.scrollTop=main.scrollHeight
+}
+for(const select of [retention,pause]){
+  const key='caption.'+select.id
+  const saved=localStorage.getItem(key)
+  if(Array.from(select.options).some(option=>option.value===saved))select.value=saved
+  select.onchange=()=>{
+    localStorage.setItem(key,select.value)
+    applyRetention()
+    if(draft.textContent)main.scrollTop=main.scrollHeight
+  }
+}
+applyRetention()
 function stop(message='Mikrofon av'){
   if(lowMemory && active)sessionStorage.removeItem('runningModel')
   if(worker && (!ready || lowMemory || gpuFailure))unload()
@@ -70,10 +122,11 @@ function stop(message='Mikrofon av'){
   ctx?.close().catch(()=>{})
   node=ctx=stream=null
   resetPhrase()
+  silence=0
   waiting=null
   decodingStart=displayedStart=null
-  clearTimeout(timer)
-  draft.textContent=''
+  // Like the Mac app, let Auto's existing three-second timer finish.
+  // Other modes keep the visible phrases across stop/start.
   device.disabled=false
   toggle.textContent='Starta'
   toggle.className=''
@@ -85,7 +138,6 @@ function engineError(error){
   unload()
   stop('Modellen kunde inte laddas. Kontrollera nätverket eller välj en mindre modell.')
 }
-let decodingStart, displayedStart
 const enginePicker=$('#engine'), engineInfo=$('#engine-info'), retest=$('#retest')
 enginePicker.value=['webgpu','wasm'].includes(localStorage.engine)?localStorage.engine:'auto'
 const engineName={webgpu:'WebGPU',wasm:'CPU'}
@@ -209,18 +261,7 @@ function load(device,threads,measure=false,gpuScore=null){
       if(waiting)send(waiting)
       return
     }
-    if(active && data.id===session && data.text) {
-      // Each decode starts at word one. Keep the existing caption visible
-      // until the new hypothesis catches up, then allow final corrections.
-      if(data.partial && displayedStart===decodingStart && data.text.length<=draft.textContent.length)return
-      displayedStart=decodingStart
-      if(draft.textContent!==data.text){
-        draft.textContent=data.text
-        $('main').scrollTop=$('main').scrollHeight
-      }
-      clearTimeout(timer)
-      timer=setTimeout(()=>draft.textContent='',3000)
-    }
+    if(active && data.id===session && decodingStart && data.text)showCaption(data)
     if(data.partial)return
     clearTimeout(gpuTimer)
     retryBlocks=null
@@ -270,6 +311,10 @@ function capture({data}){
   }else{
     noise=.95*noise+.05*rms
     silence++
+    // Silence continues across the half-second boundary that closes a phrase.
+    if(retention.value==='silence' && silence>=Number(pause.value)*10 && (draft.textContent || decodingStart || waiting)){
+      clearCaptions()
+    }
   }
   if(!voiced){
     if(frames.length>3)frames.shift()
@@ -313,6 +358,7 @@ toggle.onclick=async()=>{
     node.onprocessorerror=()=>stop('Ljudfel. Försök igen.')
     ctx.createMediaStreamSource(stream).connect(node).connect(ctx.destination)
     $('#intro').hidden=true
+    main.scrollTop=main.scrollHeight
     statusLine.textContent=ready?'Lyssnar på svenska':'Läser in KB-Whisper …'
     if(!worker)startEngine()
     else $('#active-engine').textContent=engineName[document.body.dataset.engine]
@@ -327,11 +373,11 @@ if(!isSecureContext || !navigator.mediaDevices){
   devices().catch(()=>{})
   navigator.mediaDevices.ondevicechange=()=>devices().catch(()=>{})
 }
-window.addEventListener('pagehide',()=>stop())
+window.addEventListener('pagehide',()=>{stop();clearText()})
 document.addEventListener('visibilitychange',()=>{if(document.hidden && active)stop()})
 
 const picker=$('#model'), save=$('#save')
-const cacheName='direkttext-mobile-v8'
+const cacheName='direkttext-mobile-v11'
 let cache, saved=false, saving=false
 function unload(){
   clearTimeout(gpuTimer)
@@ -360,7 +406,10 @@ async function missing(key){
   for(const file of [...shell,...modelFiles(key)]){
     if(await cache.match(file))continue
     if(!shell.includes(file) || file.startsWith('./vendor/')){
-      if(await caches.match(file,{cacheName:'direkttext-mobile-v7'}) ||
+      if(await caches.match(file,{cacheName:'direkttext-mobile-v10'}) ||
+         await caches.match(file,{cacheName:'direkttext-mobile-v9'}) ||
+         await caches.match(file,{cacheName:'direkttext-mobile-v8'}) ||
+         await caches.match(file,{cacheName:'direkttext-mobile-v7'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v6'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v5'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v4'}) ||

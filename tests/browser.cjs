@@ -88,9 +88,15 @@ async function run(){
  new MutationObserver(()=>decodes.push(Number(document.body.dataset.inference))).observe(document.body,{attributes:true,attributeFilter:['data-inference']})`)
  const audio=fs.readFileSync('/tmp/hearing-sv.wav').toString('base64')
  await call('Runtime.evaluate',{userGesture:true,expression:`navigator.mediaDevices.getUserMedia=async ()=>{
- const ctx=new AudioContext(), src=ctx.createBufferSource(), dest=ctx.createMediaStreamDestination()
- src.buffer=await ctx.decodeAudioData(Uint8Array.from(atob("${audio}"),x=>x.charCodeAt(0)).buffer)
- src.connect(dest);window.playClip=()=>src.start(ctx.currentTime+0.25);return dest.stream
+ const ctx=new AudioContext(), dest=ctx.createMediaStreamDestination()
+ const buffer=await ctx.decodeAudioData(Uint8Array.from(atob("${audio}"),x=>x.charCodeAt(0)).buffer)
+ window.playClip=()=>{
+   const src=ctx.createBufferSource()
+   src.buffer=buffer
+   src.connect(dest)
+   src.start(ctx.currentTime+0.25)
+ }
+ return dest.stream
  }`})
  await evaluate(`window.progressSeen=false;new MutationObserver(()=>{
     if(document.querySelector('#amount').textContent.includes('%'))window.progressSeen=true
@@ -137,6 +143,50 @@ async function run(){
      return wasm>0 && webgpu>0 && winner===(webgpu<wasm?'webgpu':'wasm') && winner===document.body.dataset.engine
    })`)
    if(!ok)throw Error('Auto did not select the faster engine')
+ }
+ if(process.env.RETENTION){
+   const choose=async(id,value)=>{
+     const selected=await evaluate(`(()=>{
+       const control=document.querySelector('#${id}')
+       control.value='${value}'
+       control.dispatchEvent(new Event('change'))
+       return control.value
+     })()`)
+     if(selected!==value)throw Error('Missing option '+value)
+   }
+   const lines=()=>evaluate("Array.from(document.querySelectorAll('#previous>div,#draft'),el=>el.textContent).filter(Boolean)")
+   const options=await evaluate("Array.from(document.querySelector('#retention').options,o=>o.value)")
+   if(options.join()!=='auto,silence,1,2,3,4,5,10,20,50,all')throw Error('Incorrect retention options')
+   for(let count=1;count<=2;count++){
+     await evaluate('window.playClip()')
+     // Switch while Whisper is revising the first phrase.
+     await sleep(3000)
+     if(count===1)await choose('retention','2')
+     await sleep(5500)
+     const text=await lines()
+     console.log('Retained',text)
+     if(text.length!==count || text.some(line=>!line.includes('Stockholm')))throw Error('Incorrect phrase history')
+   }
+   await choose('retention','1')
+   if((await lines()).length!==1)throw Error('Limit not applied')
+   await choose('pause','2')
+   await choose('retention','silence')
+   await sleep(500)
+   if((await lines()).length)throw Error('Silence did not clear captions')
+   await choose('retention','all')
+   await evaluate('window.playClip()')
+   await sleep(7000)
+   if(!(await lines()).length)throw Error('Missing retained text')
+   await evaluate("document.querySelector('#toggle').click()")
+   if(!(await lines()).length)throw Error('Stop erased retained text')
+   await evaluate("document.querySelector('#clear').click()")
+   if((await lines()).length)throw Error('Manual clear failed')
+   await call('Page.reload')
+   await sleep(900)
+   if(!await evaluate("document.querySelector('#retention').value==='all' && document.querySelector('#pause').value==='2'"))throw Error('Settings not restored')
+   console.log('Retention passed')
+   chrome.kill()
+   return
  }
  await evaluate(`window.timings=[]
  const start=performance.now()+250
