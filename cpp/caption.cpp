@@ -50,11 +50,13 @@ static void progress(whisper_context *ctx, whisper_state *, const whisper_token_
     partial(text.c_str());
 }
 
-extern "C" int load_model(void *bytes, size_t length) {
+extern "C" int load_model(void *bytes, size_t length, int flash_attention) {
     auto params = whisper_context_default_params();
 #ifdef CAPTION_WEBGPU
     params.use_gpu = true;
+    params.flash_attn = flash_attention != 0;
 #else
+    (void) flash_attention;
     params.use_gpu = false;
 #endif
     context = whisper_init_from_buffer_with_params_no_state(bytes, length, params);

@@ -397,7 +397,7 @@ window.addEventListener('pagehide',()=>{stop();clearText()})
 document.addEventListener('visibilitychange',()=>{if(document.hidden && active)stop()})
 
 const picker=$('#model'), save=$('#save')
-const cacheName='direkttext-mobile-v13'
+const cacheName='direkttext-mobile-v14'
 let cache, saved=false, saving=false
 function unload(){
   clearTimeout(gpuTimer)
@@ -432,7 +432,8 @@ async function missing(key,engine){
   for(const file of [...shell,...modelFiles(key,cpp)]){
     if(await cache.match(file))continue
     if(!shell.includes(file) || file.startsWith('./vendor/')){
-      if(await caches.match(file,{cacheName:'direkttext-mobile-v12'}) ||
+      if(await caches.match(file,{cacheName:'direkttext-mobile-v13'}) ||
+         await caches.match(file,{cacheName:'direkttext-mobile-v12'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v11'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v10'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v9'}) ||

@@ -85,6 +85,8 @@ De färdigbyggda filerna i `site/cpp/` ingår i webbappen och kopieras av båda 
 
 För WebGPU, aktivera Emscripten 7.0.5 och kör `python3 cpp/build.py --webgpu`. Den separata motorn använder [whisper.cpp c331e9c](https://github.com/ggml-org/whisper.cpp/tree/c331e9ca30b539cb5104150cabd654b6d6cd011c) med ggml WebGPU, Emdawnwebgpu och Asyncify. Licenser finns i `site/cpp/WEBGPU-LICENSE.txt`.
 
+WebGPU-motorn väljer Flash Attention när grafikkretsen stöder `subgroups`. Utan det stödet används vanlig attention för att undvika att data flyttas fram och tillbaka mellan CPU och GPU i varje lager. Motorn reserverar från början plats för 16 samtidiga token i avkodaren. Utrymmet kan växa vid behov. Gränsen för hur mycket ljud som tolkas åt gången är oförändrad.
+
 ## Snabbare textning
 
 Välj Tiny för lägre fördröjning. Base Q4F16 är ett alternativ att prova på mobilen. Det hade lägre minnesförbrukning än Base Q8 i Chrome på Mac med iPhone-inställningarna. Base Q4 gav ingen tydlig minnesvinst. Safari kan ge andra resultat. De första orden visas medan modellen arbetar och kan korrigeras i nästa uppdatering.
@@ -154,4 +156,11 @@ IOS=1 MODEL=tiny ENGINE=cpp-gpu EXPECT_ENGINE=cpp-gpu FAIL_GPU=1 EXPECT_FINAL=cp
 IOS=1 MODEL=tiny ENGINE=cpp-gpu NO_GPU=1 EXPECT_ENGINE=cpp EXPECT_FINAL=cpp node tests/browser.cjs
 IOS=1 ENGINE=webgpu EXPECT_FINAL=webgpu node tests/browser.cjs
 ONLINE=1 REVISIT=1 ENGINE=webgpu EXPECT_ENGINE=webgpu FAIL_GPU=1 EXPECT_FINAL=wasm node tests/browser.cjs
+```
+
+På Mac kan du även köra samma testklipp i WebKit med servern igång. Testet använder Tiny Q5 i en separat web worker utan att öppna mikrofonen. Det kräver att den valda motorn fungerar, kontrollerar att ordet Stockholm finns med och skriver ut tiden i millisekunder för tre körningar. Första körningen inkluderar uppvärmning. Testet mäter bara själva beräkningen på din Mac.
+
+```sh
+swift tests/webkit.swift
+ENGINE=cpp swift tests/webkit.swift
 ```

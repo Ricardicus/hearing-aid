@@ -2,7 +2,14 @@ import {ggml,modelFiles} from './models.js'
 
 async function initialize(key,device){
   const gpu=device==='cpp-gpu'
-  if(gpu && !navigator.gpu)throw Error('WebGPU saknas')
+  let flashAttention=false
+  if(gpu){
+    const adapter=await navigator.gpu?.requestAdapter()
+    if(!adapter?.features.has('shader-f16'))throw Error('WebGPU med shader-f16 saknas')
+    // Without subgroups ggml runs Flash Attention on the CPU, copying the
+    // tensors across devices at every layer. Standard attention stays on GPU.
+    flashAttention=adapter.features.has('subgroups')
+  }
   const {default:createWhisper}=await import(gpu?'./cpp/webgpu.js':'./cpp/whisper.js')
   const model=ggml[key]
   let currentId
@@ -42,7 +49,7 @@ async function initialize(key,device){
   const hash=await crypto.subtle.digest('SHA-256',runtime.HEAPU8.subarray(ptr,ptr+bytes))
   const hex=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('')
   if(hex!==model.sha256)throw Error('Fel kontrollsumma för modellen')
-  if(!await call('load_model',ptr,bytes))throw Error('whisper.cpp kunde inte starta')
+  if(!await call('load_model',ptr,bytes,Number(flashAttention)))throw Error('whisper.cpp kunde inte starta')
   // Reuse a single input buffer for up to 7.5 seconds plus zero padding.
   const capacity=8*16000
   const audio=runtime._malloc(capacity*4)

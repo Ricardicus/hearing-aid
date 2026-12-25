@@ -43,6 +43,21 @@ with tempfile.TemporaryDirectory() as tmp:
     exports = "_malloc,_free,_load_model,_transcribe"
     methods = "HEAPU8,HEAPF32,UTF8ToString"
     if args.webgpu:
+        # A Swedish prompt followed by single-token greedy decoding never
+        # needs a full 448-token batch. Limit the initial reservation only.
+        # ggml and std::vector can still grow, and the KV context is unchanged.
+        whisper = src / "src/whisper.cpp"
+        code = whisper.read_text()
+        for original, reduced in [
+            ("state->logits.reserve(ctx->vocab.n_vocab * ctx->model.hparams.n_text_ctx);",
+             "state->logits.reserve(ctx->vocab.n_vocab * 16);"),
+            ("const int n_tokens = hparams.n_text_ctx;",
+             "const int n_tokens = std::min(16, hparams.n_text_ctx);"),
+        ]:
+            if code.count(original) != 1:
+                raise RuntimeError("Unexpected decoder allocator in whisper.cpp")
+            code = code.replace(original, reduced)
+        whisper.write_text(code)
         # Asyncify lets GPU waits yield even in browsers without JSPI.
         config = ["-DGGML_WEBGPU=ON", "-DGGML_WEBGPU_JSPI=OFF"]
         flags = ["-DCAPTION_WEBGPU", "--use-port=emdawnwebgpu", "-sASYNCIFY",
