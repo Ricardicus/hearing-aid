@@ -1,5 +1,7 @@
 # Direkttext för mobilen
 
+[Öppna Direkttext på mobilen](https://ricardicus.github.io/hearing-aid/)
+
 En fristående webbapp för svenska undertexter. Ljud och text behandlas i webbläsaren utan någon server för taligenkänning.
 
 ## Textvisning
