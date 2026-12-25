@@ -21,6 +21,9 @@ main:has(#draft:not(:empty)) #intro > :not(label){display:none}
 #clear{padding-inline:16px}
 #retention{min-width:0}
 .row,label{justify-content:space-between;margin:12px 0}
+#actions{flex-wrap:wrap}
+#show-controls{align-self:flex-end;background:transparent;color:#c4d2d7;font-size:15px}
+body.text-only > header,body.text-only > footer,body.text-only #intro{display:none}
 meter{width:24%;flex-shrink:0}
 #toggle,#save{width:100%;font-weight:bold}
 #toggle{flex:1;background:var(--mint);color:#082720;font-size:23px;padding:17px}

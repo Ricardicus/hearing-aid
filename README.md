@@ -6,6 +6,8 @@ En fristående webbapp för svenska undertexter. Ljud och text behandlas i webbl
 
 ## Textvisning
 
+När appen lyssnar kan du trycka på **Bara text** för att ge undertexterna mer plats. Tryck på **Visa kontroller** för att gå tillbaka medan textningen fortsätter.
+
 Välj **Textvisning** ovanför **Starta**. Du kan byta läge även medan mikrofonen är på.
 
 - **Auto · 3 sekunder** är förvalt. Den aktuella frasen försvinner tre sekunder efter den senaste textuppdateringen.

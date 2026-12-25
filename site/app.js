@@ -4,6 +4,7 @@ const lowMemory=/iPhone|iPad|iPod/.test(navigator.userAgent) ||
 const $ = s=>document.querySelector(s)
 const statusLine=$('#status'), toggle=$('#toggle'), draft=$('#draft')
 const main=$('main'), previous=$('#previous'), clearButton=$('#clear')
+const textOnlyButton=$('#text-only'), showControlsButton=$('#show-controls')
 const retention=$('#retention'), pause=$('#pause')
 const gain=$('#gain'), device=$('#device'), meter=$('meter')
 const threadPicker=$('#threads'), enginePicker=$('#engine')
@@ -39,6 +40,18 @@ function resize(delta) {
 $('#minus').onclick=()=>resize(-4)
 $('#plus').onclick=()=>resize(4)
 resize(0)
+function setTextOnly(enabled, focusTarget){
+  const following=main.scrollHeight-main.clientHeight-main.scrollTop<24
+  document.body.classList.toggle('text-only',enabled)
+  showControlsButton.hidden=!enabled
+  focusTarget?.focus({preventScroll:true})
+  if(following)main.scrollTop=main.scrollHeight
+}
+textOnlyButton.onclick=()=>setTextOnly(true,showControlsButton)
+showControlsButton.onclick=()=>setTextOnly(false,textOnlyButton)
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape' && !showControlsButton.hidden)showControlsButton.click()
+})
 gain.value=localStorage.gain||100
 gain.oninput=()=>{
   localStorage.gain=gain.value
@@ -134,6 +147,8 @@ function stop(message='Mikrofon av'){
   toggle.className=''
   statusLine.textContent=message
   $('#intro').hidden=false
+  textOnlyButton.hidden=true
+  if(!showControlsButton.hidden)setTextOnly(false,toggle)
 }
 function engineError(error){
   console.error(error)
@@ -277,7 +292,10 @@ function load(device,threads,measure=false,gpuScore=null){
       document.body.dataset.engine=device
       $('#active-engine').textContent=label
       threadInfo(data.threads)
-      if(active && node) statusLine.textContent='Lyssnar på svenska'
+      if(active && node){
+        statusLine.textContent='Lyssnar på svenska'
+        textOnlyButton.hidden=false
+      }
       if(waiting)send(waiting)
       return
     }
@@ -380,6 +398,7 @@ toggle.onclick=async()=>{
     $('#intro').hidden=true
     main.scrollTop=main.scrollHeight
     statusLine.textContent=ready?'Lyssnar på svenska':'Läser in KB-Whisper …'
+    textOnlyButton.hidden=!ready
     if(!worker)startEngine()
     else $('#active-engine').textContent=engineName[document.body.dataset.engine]
   }catch(e){
@@ -397,7 +416,7 @@ window.addEventListener('pagehide',()=>{stop();clearText()})
 document.addEventListener('visibilitychange',()=>{if(document.hidden && active)stop()})
 
 const picker=$('#model'), save=$('#save')
-const cacheName='direkttext-mobile-v14'
+const cacheName='direkttext-mobile-v15'
 let cache, saved=false, saving=false
 function unload(){
   clearTimeout(gpuTimer)
@@ -432,7 +451,8 @@ async function missing(key,engine){
   for(const file of [...shell,...modelFiles(key,cpp)]){
     if(await cache.match(file))continue
     if(!shell.includes(file) || file.startsWith('./vendor/')){
-      if(await caches.match(file,{cacheName:'direkttext-mobile-v13'}) ||
+      if(await caches.match(file,{cacheName:'direkttext-mobile-v14'}) ||
+         await caches.match(file,{cacheName:'direkttext-mobile-v13'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v12'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v11'}) ||
          await caches.match(file,{cacheName:'direkttext-mobile-v10'}) ||
